@@ -1,0 +1,2115 @@
+---
+title: "Analysis_20260107"
+output: html_document
+date: "2026-01-07"
+---
+
+# Setup
+
+```{r, Set system environment, echo = F, include = F}
+
+Sys.setenv(TZ = "UTC")
+
+```
+
+
+```{r Load experimental data and meta data, echo =F, include = F}
+
+### These two data frames are needed for remaining code. 
+
+df_HETH_exp <- read.csv("./Data_raw/HETH_master_data_20250905.csv", dec = ",", sep = ";") 
+    
+df_REVI_exp <- read.csv("./Data_raw/REVI_master_data_20251229.csv", dec = ",", sep = ";")
+
+```
+
+
+
+```{r library, echo = F, include = F}
+
+# General libraries, others will appear for more specialized tasks
+
+library(ggplot2)
+library(ggmap)
+library(tidyverse)
+library(lme4)
+library(lmerTest)
+library(emmeans)
+library(cowplot)
+library(lubridate)
+library(AICcmodavg)
+
+# for geographic 
+
+library(motus)
+library(geosphere)
+library(sf)
+library(rnaturalearth)
+library(rnaturalearthdata)
+
+# survival analysis for departure date
+
+library(survival)
+library(survminer)
+
+# other
+library(gclus)
+
+
+
+
+
+```
+
+
+# Total body mass, fat mass and lean mass
+
+
+```{r HETH mass, echo = F, include = F}
+
+Hmass <- df_HETH_exp %>% select(Bird.ID, Date.capt, Treat, Capt.mass, Bleed.mass) %>% 
+  mutate( Bird.ID = as.factor(Bird.ID), Treat = as.factor(Treat), Capt.mass = as.numeric(Capt.mass), Bleed.mass = as.numeric(Bleed.mass), 
+          Year = as.factor( substr(Date.capt, 1, 4) ) ) %>% drop_na() %>% 
+  pivot_longer( cols = 4:5, names_to = "Time", values_to = "Mass") %>% 
+  mutate( Time = factor( Time, levels = c("Capt.mass", "Bleed.mass") )) 
+
+
+# explore raw data
+#ggplot(Hmass) + geom_boxplot( aes(x = Time, y = Mass, fill = Year, colour = Treat)) + facet_wrap( ~Year) 
+#Hmass %>% group_by(Treat, Time, Year) %>% summarise( n = n(), mean = mean(Mass, na.rm = T) )
+
+
+#Mass ~ Treat*Time*Year is the starting model
+Hmass.test <- lmer(Mass ~ Treat + Time*Year + (1|Bird.ID), data = Hmass) # Time = time point of measure (i.e. at capture and end of experiment)
+anova(Hmass.test)
+summary(Hmass.test)
+em.Hmass <- emmeans( Hmass.test, pairwise ~ Treat|Time*Year)
+
+#test test assumptions
+plot(resid(Hmass.test))
+qqnorm(resid(Hmass.test))
+qqline(resid(Hmass.test))
+hist(resid(Hmass.test))
+
+#  adjusted means for plot
+summary(em.Hmass$emmeans)
+
+# plot 
+
+Hmass.plot <- ggplot() +
+  geom_errorbar(data = as.data.frame(summary(em.Hmass$emmeans) ) , 
+                aes(x=Time, y = emmean, group = Treat, ymin = emmean-SE, ymax = emmean+SE, color = Treat),
+                position=position_dodge(0.4), linewidth = 0.5, width = 0) +
+  #geom_line( data = Hmass.test.plot.df, aes( x = Time, y = emmean, shape = Treat, color = Treat, group = Treat ), 
+            #position = position_dodge(0.3), linewidth = 0.8 ) + 
+  geom_point( data = as.data.frame(summary(em.Hmass$emmeans) ), aes( x = Time, y = emmean, shape = Treat, color = Treat ), size = 4, position =
+                position_dodge(0.4)) +
+  #geom_point( data = df_mass %>% filter( Time == "Capt.mass" | Time == "Bleed.mass") %>% 
+                #left_join( df_master %>% select(Bird.ID, Treat), by = "Bird.ID") %>% drop_na() %>% droplevels(), 
+              #aes(x = Time, y = Mass, fill = Treat), position = position_jitterdodge(0.5) ) + 
+  scale_color_manual( values  = c("#0072B2", "#E69F00"), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_shape_manual( values  = c(16, 17), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_x_discrete( labels = c("Capture", "End")) + 
+  scale_y_continuous(  limits = c(27, 32), name = "Total body mass (g)") +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 8, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(), legend.position = "none" ) + 
+  facet_wrap( ~ Year)
+
+
+## dividing year up 
+
+#Mass ~ Treat*Time*Year is the starting model
+Hmass.test.2024 <- lmer(Mass ~ Treat + Time + (1|Bird.ID), data = Hmass %>% filter( Year == 2024) )  # Time = time point of measure (i.e. at capture and end of experiment)
+anova(Hmass.test.2024)
+summary(Hmass.test.2024)
+
+#Mass ~ Treat*Time*Year is the starting model
+Hmass.test.2025 <- lmer(Mass ~ Treat + Time + (1|Bird.ID), data = Hmass %>% filter( Year == 2025) )  # Time = time point of measure (i.e. at capture and end of experiment)
+anova(Hmass.test.2025)
+summary(Hmass.test.2025)
+
+
+
+
+
+
+
+```
+
+
+
+```{r REVI mass, echo = F, include = F}
+
+Rmass <- df_REVI_exp %>% select(Bird.ID, Date.capt, Treat, Capt.mass, Bleed.mass) %>% 
+  mutate( Bird.ID = as.factor(Bird.ID), Treat = as.factor(Treat), Capt.mass = as.numeric(Capt.mass), Bleed.mass = as.numeric(Bleed.mass), 
+          Year = as.factor( substr(Date.capt, 1, 4) ) ) %>% drop_na() %>% 
+  pivot_longer( cols = 4:5, names_to = "Time", values_to = "Mass") %>% 
+  mutate( Time = factor( Time, levels = c("Capt.mass", "Bleed.mass") ))
+  
+
+# test 
+Rmass.test <- lmer(Mass ~ Treat + Time + (1|Bird.ID), data = Rmass)
+anova(Rmass.test)
+summary(Rmass.test)
+em.Rmass <- emmeans( Rmass.test, pairwise ~ Treat|Time)
+
+#test test assumptions
+plot(resid(Rmass.test))
+qqnorm(resid(Rmass.test))
+qqline(resid(Rmass.test))
+hist(resid(Rmass.test))
+
+#  adjusted means
+summary(em.Rmass$emmeans)
+
+# plot 
+
+Rmass.plot <- ggplot() +
+  geom_errorbar(data =  summary(em.Rmass$emmeans), 
+                aes(x=Time, y = emmean, group = Treat, ymin = emmean-SE, ymax = emmean+SE, color = Treat),
+                position=position_dodge(0.4), linewidth = 0.5, width = 0) +
+  #geom_line( data = tmt.test.plot.df, aes( x = Time, y = emmean, group = Treat, color = Treat), 
+             #position = position_dodge(0.3), linewidth = 0.8 ) + 
+  geom_point( data = summary(em.Rmass$emmeans), aes( x = Time, y = emmean, shape = Treat, color = Treat ), size = 4, position =
+                position_dodge(0.4)) +
+  #geom_point( data = df_mass %>% filter( Time == "Capt.mass" | Time == "Bleed.mass") %>% 
+                #left_join( df_master %>% select(Bird.ID, Treat), by = "Bird.ID") %>% drop_na() %>% droplevels(), 
+              #aes(x = Time, y = Mass, fill = Treat), position = position_jitterdodge(0.5) ) + 
+  scale_color_manual( values  = c("gray30", "#009E73"), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_shape_manual( values  = c(16, 17), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_x_discrete( labels = c("Capture", "End")) + 
+  scale_y_continuous(  limits = c(16, 20), name = "Total body mass (g)") +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 10, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(), legend.position = "none" )
+
+
+
+
+```
+
+
+There was a significant interaction between time and year on total body mass in the thrushes (Time x Year: F~1,75~ = 12.4616, p = 0.0007139) so that in 2025 the overall total body masses were lower and there was a clear decrease between the capture and end total body mass (Figure 1A). When repeating the linear mixed model on each year separately (i.e. removing Year as factor) we found no effect of diet on total body mass in either year (Diet 2024: F~1,37~ = 0.0625, p = 0.804; Diet 2025: F~1,36~ = 2.4388, p = 0.1271). In the vireos, total body mass decreased over the time of the experiment (Time: F~1,17~ = 26.1768, p = 0.00008597; Figure 1D). However, there was no main effect of diet on body mass or interaction of the two main effects (Diet: F~1,17~ = 0.5145, p = 0.0.4829, Diet x Time: F~1,17~ = 0.1795, p = 0.6771)
+
+
+```{r, HETH fat mass test exploration, echo = F, include = F}
+
+Hfat <- df_HETH_exp %>% 
+  select(Bird.ID, Date.capt, Treat, QMR.fat.capt, QMR.fat.bleed) %>%
+  mutate( Bird.ID = as.factor(Bird.ID), Treat = as.factor(Treat), QMR.fat.capt = as.numeric(QMR.fat.capt),
+          QMR.fat.bleed = as.numeric(QMR.fat.bleed), Year = as.factor( substr(Date.capt, 1, 4) ) ) %>% drop_na %>% 
+   pivot_longer( cols = 4:5, names_to = "Time", values_to = "Mass") %>%
+   mutate( Time = factor( Time, levels = c("QMR.fat.capt", "QMR.fat.bleed") ))
+
+
+# Global mixed model with all variables included  #
+# leads to singularity 
+mod1 <- lmer( Mass ~  Treat*Time*Year + (1|Bird.ID), data = Hfat )
+anova(mod1)
+summary(mod1)
+
+# Reduced mixed model without year # 
+# model works. However, due to the effect of year that we have seen, this factor is important to be included
+mod2 <- lmer( Mass ~  Treat*Time + (1|Bird.ID), data = Hfat )
+anova(mod2)
+summary(mod2)
+
+# Reduced mixed models to explore the effect of individual with single factor models 
+
+mod3 <- lmer( Mass ~  Treat + (1|Bird.ID), data = Hfat )
+anova(mod3)
+summary(mod3)
+
+mod4 <- lmer( Mass ~  Time + (1|Bird.ID), data = Hfat )
+anova(mod4)
+summary(mod4)
+
+mod5 <- lmer( Mass ~  Year + (1|Bird.ID), data = Hfat )
+anova(mod5)
+summary(mod5)
+
+# mod4 Mass ~ Time, is the only model that do not have a singularity warning. Here the variance of ID is roughly 1/100 of that of the residuals. 
+# This may lead to the conclusion that ID have a diminishing effect and can be excluded. 
+
+# Linear models - model reduction #
+
+mod6 <- lm( Mass ~ Treat*Time*Year, data = Hfat)
+anova(mod6)
+summary(mod6)
+
+mod7 <- lm( Mass ~ Treat*Time + Treat*Year + Time*Year, data = Hfat)
+anova(mod7)
+summary(mod7)
+
+mod8 <- lm( Mass ~ Treat*Year + Time*Year, data = Hfat)
+anova(mod8)
+summary(mod8)
+
+mod9 <- lm( Mass ~ Treat + Time*Year, data = Hfat)
+anova(mod9)
+summary(mod9)
+
+# Mod 9 is used in the figure bellow, and the same reduction procedure have been used for HETH total body mass (although in total body mass ID is included) and lean body mass
+
+
+
+```
+
+
+```{r, HETH fat mass, echo = F, include = F }
+
+Hfat <- df_HETH_exp %>% 
+  select(Bird.ID, Date.capt, Treat, QMR.fat.capt, QMR.fat.bleed) %>%
+  mutate( Bird.ID = as.factor(Bird.ID), Treat = as.factor(Treat), QMR.fat.capt = as.numeric(QMR.fat.capt),
+          QMR.fat.bleed = as.numeric(QMR.fat.bleed), Year = as.factor( substr(Date.capt, 1, 4) ) ) %>% drop_na %>% 
+   pivot_longer( cols = 4:5, names_to = "Time", values_to = "Mass") %>%
+   mutate( Time = factor( Time, levels = c("QMR.fat.capt", "QMR.fat.bleed") ))
+
+# explore raw data
+ggplot(Hfat) + geom_boxplot( aes(x = Time, y = Mass, fill = Treat)) + facet_wrap( ~Year )
+#Hfat %>% group_by(Treat, Time) %>% summarise( n = n(), mean = mean(Mass, na.rm = T), sd = sd(Mass, na.rm = T) )
+
+
+# test lmer
+Hfat.test <- lm( Mass ~  Treat + Time*Year , data = Hfat )
+anova(Hfat.test)
+summary(Hfat.test)
+Hfat.em <- emmeans( Hfat.test, pairwise ~ Treat|Year*Time)
+
+#test test assumptions
+plot(resid(Hfat.test ))
+qqnorm(resid(Hfat.test ))
+qqline(resid(Hfat.test ))
+hist(resid(Hfat.test))
+
+# create data set with adjusted means for plot
+Hf.test.plot.df <- as.data.frame(summary(Hfat.em$emmeans, type = "response") )
+
+
+Hfat.plot <- ggplot() +
+  geom_errorbar(data =  Hf.test.plot.df, 
+                aes(x=Time, y = emmean, group = Treat, ymin = emmean-SE, ymax = emmean+SE, color = Treat),
+                position=position_dodge(0.5), linewidth = 0.5, width = 0) +
+  #geom_line( data = tmt.test.plot.df, aes( x = Time, y = emmean, group = Treat, color = Treat), 
+             #position = position_dodge(0.3), linewidth = 0.8 ) + 
+  geom_point( data = Hf.test.plot.df, aes( x = Time, y = emmean, shape = Treat, color = Treat), size = 4, position =
+                position_dodge(0.5)) +
+  #geom_point( data = df_mass %>% filter( Time == "Capt.mass" | Time == "Bleed.mass") %>% 
+                #left_join( df_master %>% select(Bird.ID, Treat), by = "Bird.ID") %>% drop_na() %>% droplevels(), 
+              #aes(x = Time, y = Mass, fill = Treat), position = position_jitterdodge(0.5) ) + 
+  scale_color_manual( values  = c("#0072B2", "#E69F00"),  name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_shape_manual( values  = c(16, 17), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_x_discrete( labels = c("Capture", "End")) + 
+  scale_y_continuous( breaks = seq(1, 4.5, by = 1), limits = c(0.5, 4.5), name = "Fat mass (g)") +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 8, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(), legend.position = "none" ) +
+  facet_wrap(~Year)
+
+Hfat.test.2024 <- lm( Mass ~  Treat + Time , data = Hfat %>% filter(Year == 2024) )
+anova(Hfat.test.2024)
+summary(Hfat.test.2024)
+
+
+```
+
+
+
+```{r, REVI fat mass, echo = F, include = F }
+
+Rfat <- df_REVI_exp %>% 
+  select(Bird.ID, Date.capt, Treat, QMR.fat.capt, QMR.fat.bleed) %>%
+  mutate( Bird.ID = as.factor(Bird.ID), Treat = as.factor(Treat), QMR.fat.capt = as.numeric(QMR.fat.capt),
+          QMR.fat.bleed = as.numeric(QMR.fat.bleed), Year = as.factor( substr(Date.capt, 1, 4) ) ) %>% drop_na %>% 
+   pivot_longer( cols = 4:5, names_to = "Time", values_to = "Mass") %>%
+  mutate( Time = factor( Time, levels = c("QMR.fat.capt", "QMR.fat.bleed") ))
+
+# explore raw data
+ggplot(Rfat) + geom_boxplot( aes(x = Time, y = Mass, fill = Treat, color = Year))  
+Rfat %>% group_by(Treat, Time) %>% summarise( n = n(), mean = mean(Mass, na.rm = T), sd = sd(Mass, na.rm = T) )
+
+
+# test lmer
+Rfat.test <- lmer( Mass ~ Treat + Time + (1|Bird.ID), data = Rfat )
+anova(Rfat.test)
+summary(Rfat.test)
+Rfat.em <- emmeans( Rfat.test, pairwise ~ Treat|Time)
+
+# nlmer
+
+
+#test test assumptions
+plot(resid(Rfat.test ))
+qqnorm(resid(Rfat.test ))
+qqline(resid(Rfat.test ))
+hist(resid(Rfat.test))
+
+# create data set with adjusted means for plot
+Rf.test.plot.df <- as.data.frame(summary(Rfat.em$emmeans) )
+
+
+Rfat.plot <- ggplot() +
+  geom_errorbar(data =  Rf.test.plot.df, 
+                aes(x=Time, y = emmean, group = Treat, ymin = emmean-SE, ymax = emmean+SE, color = Treat),
+                position=position_dodge(0.4), linewidth = 0.5, width = 0) +
+  #geom_line( data = tmt.test.plot.df, aes( x = Time, y = emmean, group = Treat, color = Treat), 
+             #position = position_dodge(0.3), linewidth = 0.8 ) + 
+  geom_point( data = Rf.test.plot.df, aes( x = Time, y = emmean, shape = Treat, color = Treat ), size = 4, position =
+                position_dodge(0.4)) +
+  #geom_point( data = df_mass %>% filter( Time == "Capt.mass" | Time == "Bleed.mass") %>% 
+                #left_join( df_master %>% select(Bird.ID, Treat), by = "Bird.ID") %>% drop_na() %>% droplevels(), 
+              #aes(x = Time, y = Mass, fill = Treat), position = position_jitterdodge(0.5) ) + 
+  scale_color_manual( values  = c("gray30", "#009E73"), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_shape_manual( values  = c(16, 17), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_x_discrete( labels = c("Capture", "End")) + 
+  scale_y_continuous(  breaks = seq(1, 3, by = 1), limits = c(0.5, 3.5), name = "Fat mass (g)") +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 10, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(), legend.position = "none" )
+
+
+```
+
+
+Similar to total body mass, there was a significant interaction between time and year fat mass (as measured by QMR) in the thrushes (Time x Year: F~1,149~ = 35.4144, p < 0.001), which was mainly explained by a almost three-fold increase in fat mass in 2024, but not in 2025 (Figure 1B). When testing for effect of diet on fat mass in the thrushes, in each separate year, we found no difference between the two treatment groups (Diet 2024: F~1,73~ = 0.6291, p = 0.4303; Diet 2025: F~1,73~ = 0.6291, p = 0.4303). In the vireos the fat mass decreased over the course of the experiment (Time: F~1,17~ = 9.0057, p = 0.008038), but there was no effect of diet on fat mass or interaction between the two main effects (Diet: F~1,17~ = 0.2518, p = 0.655548; Diet x Time: F~1,17~= 0.1459, p = 0.707188; Figure 1E)
+
+
+```{r, HETH lean mass, echo = F, include = F }
+
+Hlean <- df_HETH_exp %>% 
+  select(Bird.ID, Date.capt, Treat, QMR.lean.capt, QMR.lean.bleed) %>%
+  mutate( Bird.ID = as.factor(Bird.ID), Treat = as.factor(Treat), QMR.lean.capt = as.numeric(QMR.lean.capt),
+          QMR.lean.bleed = as.numeric(QMR.lean.bleed), Year = as.factor( substr(Date.capt, 1, 4) ) ) %>% drop_na %>% 
+   pivot_longer( cols = 4:5, names_to = "Time", values_to = "Mass") %>%
+  mutate( Time = factor( Time, levels = c("QMR.lean.capt", "QMR.lean.bleed") ))
+
+# explore raw data
+#ggplot(Hlean) + geom_boxplot( aes(x = Time, y = Mass, fill = Treat, color = Year))  
+#Hlean %>% group_by(Treat, Time) %>% summarise( n = n(), mean = mean(Mass, na.rm = T), sd = sd(Mass, na.rm = T) )
+
+
+# test lmer
+Hlean.test <- lmer( Mass ~ Treat + Year + Time + (1|Bird.ID), data = Hlean )
+anova(Hlean.test)
+summary(Hlean.test)
+Hlean.em <- emmeans( Hlean.test, pairwise ~ Treat|Time)
+
+
+#test test assumptions
+plot(resid(Hlean.test ))
+qqnorm(resid(Hlean.test ))
+qqline(resid(Hlean.test ))
+hist(resid(Hlean.test))
+
+# create data set with adjusted means for plot
+Hl.test.plot.df <- as.data.frame(summary(Hlean.em$emmeans) )
+
+
+Hlean.plot <- ggplot() +
+  geom_errorbar(data =  Hl.test.plot.df, 
+                aes(x=Time, y = emmean, group = Treat, ymin = emmean-SE, ymax = emmean+SE, color = Treat),
+                position=position_dodge(0.5), linewidth = 0.5, width = 0) +
+  #geom_line( data = tmt.test.plot.df, aes( x = Time, y = emmean, group = Treat, color = Treat), 
+             #position = position_dodge(0.3), linewidth = 0.8 ) + 
+  geom_point( data = Hl.test.plot.df, aes( x = Time, y = emmean, shape = Treat, color = Treat ), size = 4, position =
+                position_dodge(0.5)) +
+  #geom_point( data = df_mass %>% filter( Time == "Capt.mass" | Time == "Bleed.mass") %>% 
+                #left_join( df_master %>% select(Bird.ID, Treat), by = "Bird.ID") %>% drop_na() %>% droplevels(), 
+              #aes(x = Time, y = Mass, fill = Treat), position = position_jitterdodge(0.5) ) + 
+  scale_color_manual( values  = c("#0072B2", "#E69F00"), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_shape_manual( values  = c(16, 17), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_x_discrete( labels = c("Capture", "End"))  + 
+  scale_y_continuous(  limits = c(21.5, 23.5), name = "Lean mass (g)") +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 8, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(), 
+        legend.position = c(0.85, 0.9), legend.title=element_blank() )
+
+
+```
+
+
+
+```{r, REVI lean mass, echo = F, include = F }
+
+Rlean <- df_REVI_exp %>% 
+  select(Bird.ID, Date.capt, Treat, QMR.lean.capt, QMR.lean.bleed) %>%
+  mutate( Bird.ID = as.factor(Bird.ID), Treat = as.factor(Treat), QMR.lean.capt = as.numeric(QMR.lean.capt),
+          QMR.lean.bleed = as.numeric(QMR.lean.bleed), Year = as.factor( substr(Date.capt, 1, 4) ) ) %>% drop_na %>% 
+   pivot_longer( cols = 4:5, names_to = "Time", values_to = "Mass") %>%
+  mutate( Time = factor( Time, levels = c("QMR.lean.capt", "QMR.lean.bleed") ))
+
+# explore raw data
+ggplot(Rlean) + geom_boxplot( aes(x = Time, y = Mass, fill = Treat, color = Year))  
+Rlean %>% group_by(Treat, Time) %>% summarise( n = n(), mean = mean(Mass, na.rm = T), sd = sd(Mass, na.rm = T) )
+
+
+# test lmer
+Rlean.test <- lmer( Mass ~ Treat + Time + (1|Bird.ID), data = Rlean )
+anova(Rlean.test)
+summary(Rlean.test)
+Rl.em <- emmeans( Rlean.test, pairwise ~ Treat|Time)
+
+# nlmer
+
+
+#test test assumptions
+plot(resid(Rlean.test ))
+qqnorm(resid(Rlean.test ))
+qqline(resid(Rlean.test ))
+hist(resid(Rlean.test))
+
+# create data set with adjusted means for plot
+Rl.test.plot.df <- as.data.frame(summary(Rl.em$emmeans) )
+
+
+Rlean.plot <- ggplot() +
+  geom_errorbar(data =  Rl.test.plot.df, 
+                aes(x=Time, y = emmean, group = Treat, ymin = emmean-SE, ymax = emmean+SE, color = Treat),
+                position=position_dodge(0.4), linewidth = 0.5, width = 0) +
+  #geom_line( data = tmt.test.plot.df, aes( x = Time, y = emmean, group = Treat, color = Treat), 
+             #position = position_dodge(0.3), linewidth = 0.8 ) + 
+  geom_point( data = Rl.test.plot.df, aes( x = Time, y = emmean, shape = Treat, color = Treat ), size = 4, position =
+                position_dodge(0.4)) +
+  #geom_point( data = df_mass %>% filter( Time == "Capt.mass" | Time == "Bleed.mass") %>% 
+                #left_join( df_master %>% select(Bird.ID, Treat), by = "Bird.ID") %>% drop_na() %>% droplevels(), 
+              #aes(x = Time, y = Mass, fill = Treat), position = position_jitterdodge(0.5) ) + 
+  scale_color_manual( values  = c("gray30", "#009E73"), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_shape_manual( values  = c(16, 17), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_x_discrete( labels = c("Capture", "End")) + 
+  scale_y_continuous(  limits = c(12.5, 14.5), name = "Lean mass (g)") +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 10, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(), 
+        legend.position = c(0.85, 0.9), legend.title=element_blank() )
+
+
+```
+
+Lean mass decreased over time in both thrushes (F~1,75~ = 21.3171, p = 0.00001579; Figure 1C) and vireos (F~1,17~ = 12.9214, p = 0.002235; Figure 1F), but neither diet or the interaction between diet and time had an effect on lean mass in the thrushes (Diet: F~1,75~ = 0.6423, p = 0.4254; Diet x Time: F~1,75~ = 0.8672) or the vireos (Diet: F~1,17~ = 0.0404, p = 0.843161; Diet x Time: F~1,17~ = 0.3977, p = 0536687).
+
+
+
+```{r, plot total mass together, echo = F, include = T, fig.cap = "**Figure 1. Avergae total body mass, fat mass and lean mass in Hermit Thrushes (*Catharus guttatus*) and Red-Eyed Vireos (*Vireo olivaceus*) before and after diet manipulation experiment.** A) Total body mass, B) fat mass and C) lean mass in Hermit thrushes (blue and yellow colors), and D) total body mass, E) fat mass and F) lean mass in Red-eyed viros (green and black colors) fed diefferen diets (blue and black dots = MUFA diet in thrushes and vireos, respecively; yellow and green triangles = PUFA diet in thrushes and vireos, respectiely). Symbols represents model means and error barrs the standard error."}
+
+tmp.plot <- ggdraw() + 
+  draw_plot( Hmass.plot, x = 0, y = 0.5, height = 0.5, width =0.33) +
+  draw_plot( Hfat.plot, x = 0.33, y = 0.5, height = 0.5, width =0.33) +
+  draw_plot( Hlean.plot, x = 0.66, y = 0.5, height = 0.5, width =0.33) +
+  draw_plot( Rmass.plot, x = 0, y = 0, height = 0.5, width =0.33) +
+  draw_plot( Rfat.plot, x = 0.33, y = 0, height = 0.5, width =0.33) +
+  draw_plot( Rlean.plot, x = 0.66, y = 0, height = 0.5, width =0.33) +
+  draw_plot_label(c("A)", "B)", "C)", "D)", "E)", "F)"), c(0, 0.33, 0.66, 0, 0.33, 0.66 ), c(1.01, 1.01, 1.01, 0.501, 0.501, 0.501), size = 10) 
+
+tmp.plot
+
+ggsave(
+  filename = "Body_comp_plot.jpg",
+  plot = tmp.plot,
+  device = NULL,
+  path = NULL,
+  #scale = 1,
+  width = 150,
+  height = 100,
+  units = "mm",
+  dpi = 300 )
+
+```
+
+
+# Fatty acid composition
+
+```{r, load FA data, echo = F, include = F}
+
+df_FA <- read.csv("./Data_raw/GC_master.file.for.ann.20260127.csv", sep = ";", dec = ",", header=TRUE, na.strings=c(""))
+str(df_FA)
+
+df_FA <- df_FA %>% 
+  mutate(across(c(ID, FA, Sampl_year, Type, Use, Experiment), factor)) %>% # transforms to factors
+  mutate( Area = as.numeric( Area ) )
+str(df_FA)
+
+```
+
+
+```{r, filter FA file and create new variables, echo = F, include = F}
+
+#change names of FAs. Could be done later.
+df_FA <- df_FA %>% mutate( FA = recode(FA, "8.0" = "8:0", "10.0" = "10:0", "11.0" = "11:0", "12.0" = "12:0", "13.0" = "13:0",
+                                       "14.0" = "14:0", "14.1" = "14:1", "15.0" = "15:0", "15.1" = "15:1", "16.0" = "16:0",
+                                       "17.0" = "17:0", "17.1" = "17:1", "18.0" = "18:0", "18.1" = "18.1", "20:00" = "20:0", 
+                                       "22.0" = "22:0"))
+
+df_FA_filtered <- df_FA %>% 
+  drop_na() %>% # dropping all rows with FA == NA, i.e. peaks which do not conform to FAs
+  filter( !FA %in% c( "BHT", "17:0", "17:1" )) %>% # dropping all 17s and BHT
+  group_by( ID, Type ) %>% # here starts the calculation of FA proportions
+  mutate( total.area = sum(Area) ) %>%  ungroup() %>%  # this part calculates total area for each individual and type
+  mutate( procent.area = (Area/total.area)*100) %>%  # this row calculate proportions END 
+  filter( Use == "Yes", Experiment == "Yes" ) %>% # this 
+  #filter( here we should take away the individual which have high amounts of the 18 long, clear outlier! ) %>% 
+  left_join( bind_rows(df_HETH_exp, df_REVI_exp) %>% select( Bird.ID, Treat) %>% rename( ID = Bird.ID), by = "ID"  )
+
+
+df_FA_filtered %>% 
+  group_by(ID, Type, Treat) %>% slice(1) %>% ungroup() %>% 
+  group_by(ID, Type, Treat) %>% summarise( n = n() )
+
+
+str(df_FA_filtered)
+```
+
+
+```{r, FA analysis HETH, echo = F, include = F}
+
+df_FA_HETH <- df_FA_filtered %>% filter( Species == "HETH" )
+
+# Explore numbers
+df_FA_HETH %>%  group_by(ID, Type) %>% slice(1) %>% ungroup() %>% 
+  group_by(Type, Treat, Sampl_year) %>%  summarise( n = n() ) 
+
+#Explote fatty acid distribution 
+ggplot( data = df_FA_HETH %>%  filter(FA %in% c("18:3n3", "18:2n6c", "18:1n9c", "18:0", "16:0", "20:4n6", "20:5n3", "22:6n3")), 
+        aes(x = FA, y = procent.area, fill = Treat) ) +
+  geom_bar(stat = "identity", position=position_dodge()) + 
+  facet_grid(~Type)
+
+df_FA_HETH %>% #filter(FA %in% c("18:3n3", "18:2n6c", "18:1n9c", "16:0")) %>% 
+  group_by(Treat, Type, FA) %>% summarise( n = n(), mean = mean(procent.area) ) %>% ungroup() %>% 
+  group_by(Treat, Type) %>% summarise( n = n(), sum = sum(mean))
+  
+
+
+########################     MANOVA plasma     ###############################
+
+
+df_test.hp <- df_FA_HETH %>% # hp stands for HETH + plasma
+  filter(FA %in% c("18:3n3", "18:2n6c", "18:1n9c", "18:0", "16:0", "20:4n6", "20:5n3", "22:6n3"), Type == "Plasma") %>% 
+  select(ID, Treat, FA, procent.area) %>% 
+  pivot_wider(names_from = FA, values_from = procent.area) 
+
+
+
+## check for multivariable outliers 
+
+library(rstatix)
+df_test.hp %>%
+ group_by(Treat) %>%
+ mahalanobis_distance() %>%
+ filter(is.outlier == TRUE) %>%
+  as.data.frame() 
+
+FA_vars_hp <- cbind(df_test.hp$`16:0`, df_test.hp$`18:0`, df_test.hp$`18:1n9c`, df_test.hp$`18:2n6c`, df_test.hp$`18:3n3`, df_test.hp$`20:4n6`, df_test.hp$`20:5n3`, df_test.hp$`22:6n3`)
+
+# Manova
+
+man.test.hp <- manova( FA_vars_hp ~ Treat, data = df_test.hp) 
+summary( man.test.hp )
+summary.aov( man.test.hp )
+
+# emmeans
+man.em.hp <- emmeans(man.test.hp, pairwise ~ Treat | rep.meas)
+
+# create data set with adjusted means for plot
+df_hp.plot <- as.data.frame(summary(man.em.hp$emmeans) %>% 
+  left_join(data.frame(
+  FA = as.factor(names(df_test.hp[3:10])), 
+  rep.meas = seq(1, 8, 1) ), by = "rep.meas") )
+
+  
+hp.plot <- ggplot(data = df_hp.plot, aes(x = FA, y = emmean, fill = Treat)) + 
+  geom_bar(stat = "identity", position=position_dodge(), width = 0.8) +
+  geom_errorbar(aes(ymin=emmean-SE, ymax=emmean+SE), width=.2, position=position_dodge(.8)) +
+  scale_y_continuous(expand = c(0, 0), limits = c(0, 40)) + xlab("") + ylab("Fatty acid %") +
+  #scale_x_discrete(limits = level_order) +
+  scale_fill_manual( values  = c("#0072B2", "#E69F00"), , name = "Diet", labels = c("MUFA", "PUFA") ) + 
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_blank(), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(),
+        legend.position = "none" ) +
+  annotate("text", x = 1, y = max(df_hp.plot[1,3], df_hp.plot[2,3]) + 4, label = "n.s.", size = 4) + 
+  annotate("text", x = 2, y = max(df_hp.plot[3,3], df_hp.plot[4,3]) + 4, label = "n.s.", size = 4) +
+  annotate("text", x = 3, y = max(df_hp.plot[5,3], df_hp.plot[6,3]) + 4, label = "***", size = 4) +
+  annotate("text", x = 4, y = max(df_hp.plot[7,3], df_hp.plot[8,3]) + 4, label = "***", size = 4) + 
+  annotate("text", x = 5, y = max(df_hp.plot[9,3], df_hp.plot[10,3]) + 4, label = "***", size = 4) +
+  annotate("text", x = 6, y = max(df_hp.plot[11,3], df_hp.plot[12,3]) + 4, label = "n.s.", size = 4) + 
+  annotate("text", x = 7, y = max(df_hp.plot[13,3], df_hp.plot[14,3]) + 4, label = "*", size = 4) + 
+  annotate("text", x = 8, y = max(df_hp.plot[15,3], df_hp.plot[16,3]) + 4, label = "n.s.", size = 4) 
+
+
+########################      #MANOVA blood cells    #################################
+
+
+df_test.hb <- df_FA_HETH %>% # hp stands for HETH + plasma
+  filter(FA %in% c("18:3n3", "18:2n6c", "18:1n9c", "18:0", "16:0", "20:4n6", "20:5n3", "22:6n3"), Type == "Blood cells") %>% 
+  select(ID, Treat, FA, procent.area) %>% 
+  pivot_wider(names_from = FA, values_from = procent.area) 
+
+## check for multivariable outliers 
+
+library(rstatix)
+df_test.hb %>%
+ group_by(Treat) %>%
+ mahalanobis_distance() %>%
+ filter(is.outlier == TRUE)
+
+FA_vars_hb <- cbind(df_test.hb$`16:0`, df_test.hb$`18:0`, df_test.hb$`18:1n9c`, df_test.hb$`18:2n6c`, df_test.hb$`18:3n3`, df_test.hb$`20:4n6`, df_test.hb$`20:5n3`, df_test.hb$`22:6n3`)
+
+# Manova
+
+man.test.hb <- manova( FA_vars_hb ~ Treat, data = df_test.hb  ) 
+summary( man.test.hb )
+summary.aov( man.test.hb )
+
+# emmeans
+man.em.hb <- emmeans(man.test.hb, pairwise ~ Treat | rep.meas)
+
+# create data set with adjusted means for plot
+df_hb.plot <- as.data.frame(summary(man.em.hb$emmeans) %>% 
+  left_join(data.frame(
+  FA = as.factor(names(df_test.hb[3:10])), 
+  rep.meas = seq(1, 8, 1) ), by = "rep.meas") )
+
+  
+hb.plot <- ggplot(data = df_hb.plot, aes(x = FA, y = emmean, fill = Treat)) + 
+  geom_bar(stat = "identity", position=position_dodge(), width = 0.8) +
+  geom_errorbar(aes(ymin=emmean-SE, ymax=emmean+SE), width=.2, position=position_dodge(.8)) +
+  scale_y_continuous(expand = c(0, 0), limits = c(0, 40)) + xlab("") + ylab("Fatty acid %") +
+  #scale_x_discrete(limits = level_order) +
+  scale_fill_manual( values  = c("#0072B2", "#E69F00"), , name = "Diet", labels = c("MUFA", "PUFA") ) + 
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_blank(), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(),
+        legend.position = c(0.9, 0.87), legend.key.size = unit(5, 'mm'), legend.title=element_text(size=10) ) +
+  annotate("text", x = 1, y = max(df_hb.plot[1,3], df_hb.plot[2,3]) + 4, label = "n.s.", size = 4) + 
+  annotate("text", x = 2, y = max(df_hb.plot[3,3], df_hb.plot[4,3]) + 4, label = "n.s.", size = 4) +
+  annotate("text", x = 3, y = max(df_hb.plot[5,3], df_hb.plot[6,3]) + 4, label = "***", size = 4) +
+  annotate("text", x = 4, y = max(df_hb.plot[7,3], df_hb.plot[8,3]) + 4, label = "***", size = 4) + 
+  annotate("text", x = 5, y = max(df_hb.plot[9,3], df_hb.plot[10,3]) + 4, label = "***", size = 4) +
+  annotate("text", x = 6, y = max(df_hb.plot[11,3], df_hb.plot[12,3]) + 4, label = "n.s.", size = 4) + 
+  annotate("text", x = 7, y = max(df_hb.plot[13,3], df_hb.plot[14,3]) + 4, label = "**", size = 4) + 
+  annotate("text", x = 8, y = max(df_hb.plot[15,3], df_hb.plot[16,3]) + 4, label = "n.s.", size = 4) 
+
+
+```
+
+
+
+
+```{r,  FA analysis REVI, echo = F, include = F}
+
+df_FA_REVI <- df_FA_filtered %>% filter( Species == "REVI" )
+
+# Explore numbers
+df_FA_REVI %>%  group_by(ID, Type) %>% slice(1) %>% ungroup() %>% 
+  group_by(Type, Treat, Sampl_year) %>%  summarise( n = n() ) 
+
+#Explote fatty acid distribution 
+ggplot( data = df_FA_REVI %>%  filter(FA %in% c("18:3n3", "18:2n6c", "18:1n9c", "18:0", "16:0")), 
+        aes(x = FA, y = procent.area, fill = Treat) ) +
+  geom_bar(stat = "identity", position=position_dodge()) + 
+  facet_grid(~Type)
+
+  
+df_FA_REVI %>% group_by(ID, Type) %>% slice(1) %>% ungroup() %>% 
+  group_by(Treat, Type, GC_date) %>% summarise( n = n() )
+
+########################     MANOVA plasma     ###############################
+
+
+df_test.rp <- df_FA_REVI %>% # rp stands for REVI + plasma
+  filter(FA %in% c("18:3n3", "18:2n6c", "18:1n9c", "18:0", "16:0", "20:4n6", "20:5n3", "22:6n3"), Type == "Plasma") %>% 
+  select(ID, Treat, FA, procent.area) %>% 
+  pivot_wider(names_from = FA, values_from = procent.area) 
+
+
+
+## check for multivariable outliers 
+
+library(rstatix)
+df_test.rp %>%
+ mahalanobis_distance() %>%
+ filter(is.outlier == TRUE)
+
+FA_vars_rp <- cbind(df_test.rp$`16:0`, df_test.rp$`18:0`, df_test.rp$`18:1n9c`, df_test.rp$`18:2n6c`, df_test.rp$`18:3n3`, df_test.rp$`20:4n6`, df_test.rp$`20:5n3`, df_test.rp$`22:6n3`)
+
+# Manova
+
+man.test.rp <- manova( FA_vars_rp ~ Treat, data = df_test.rp) 
+summary( man.test.rp )
+summary.aov( man.test.rp )
+
+# emmeans
+man.em.rp <- emmeans(man.test.rp, pairwise ~ Treat | rep.meas)
+
+# create data set with adjusted means for plot
+df_rp.plot <- as.data.frame(summary(man.em.rp$emmeans) %>% 
+  left_join(data.frame(
+  FA = as.factor(names(df_test.rp[3:10])), 
+  rep.meas = seq(1, 8, 1) ), by = "rep.meas") )
+
+  
+rp.plot <- ggplot(data = df_rp.plot, aes(x = FA, y = emmean, fill = Treat)) + 
+  geom_bar(stat = "identity", position=position_dodge(), width = 0.8) +
+  geom_errorbar(aes(ymin=emmean-SE, ymax=emmean+SE), width=.2, position=position_dodge(.8)) +
+  scale_y_continuous(expand = c(0, 0), limits = c(0, 40)) + xlab("") + ylab("Fatty acid %") +
+  #scale_x_discrete(limits = level_order) +
+  scale_fill_manual( values  = c("gray30", "#009E73"), , name = "Diet", labels = c("MUFA", "PUFA") ) + 
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 10, color = "black", angle = -45, hjust = 0 ), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(),
+        legend.position = "none" ) #+
+  #annotate("text", x = 1, y = max(df_rp.plot[1,3], df_rp.plot[2,3]) + 4, label = "n.s.", size = 4) + 
+  #annotate("text", x = 2, y = max(df_rp.plot[3,3], df_rp.plot[4,3]) + 4, label = "n.s.", size = 4) +
+  #annotate("text", x = 3, y = max(df_rp.plot[5,3], df_rp.plot[6,3]) + 4, label = "***", size = 4) +
+  #annotate("text", x = 4, y = max(df_rp.plot[7,3], df_rp.plot[8,3]) + 4, label = "***", size = 4) + 
+  #annotate("text", x = 5, y = max(df_rp.plot[9,3], df_rp.plot[10,3]) + 4, label = "***", size = 4) +
+  #annotate("text", x = 6, y = max(df_rp.plot[11,3], df_rp.plot[12,3]) + 4, label = "n.s.", size = 4) + 
+  #annotate("text", x = 7, y = max(df_rp.plot[13,3], df_rp.plot[14,3]) + 4, label = "**", size = 4) + 
+  #annotate("text", x = 8, y = max(df_rp.plot[15,3], df_rp.plot[16,3]) + 4, label = "n.s.", size = 4) 
+
+
+########################      #MANOVA blood cells    #################################
+
+
+df_test.rb <- df_FA_REVI %>% # rb stands for REVI blood
+  filter(FA %in% c("18:3n3", "18:2n6c", "18:1n9c", "18:0", "16:0", "20:4n6", "20:5n3", "22:6n3"), Type == "Blood cells") %>% 
+  select(ID, Treat, FA, procent.area) %>% 
+  pivot_wider(names_from = FA, values_from = procent.area) 
+
+## check for multivariable outliers 
+
+
+library(rstatix)
+df_test.rb %>%
+ group_by(Treat) %>%
+ mahalanobis_distance() %>%
+ filter(is.outlier == TRUE)
+
+FA_vars_rb <- cbind(df_test.rb$`16:0`, df_test.rb$`18:0`, df_test.rb$`18:1n9c`, df_test.rb$`18:2n6c`, df_test.rb$`18:3n3`, df_test.rb$`20:4n6`, df_test.rb$`20:5n3`, df_test.rb$`22:6n3`)
+
+# Manova
+
+man.test.rb <- manova( FA_vars_rb ~ Treat, data = df_test.rb  ) 
+summary( man.test.rb )
+summary.aov( man.test.rb )
+
+# emmeans
+man.em.rb <- emmeans(man.test.rb, pairwise ~ Treat | rep.meas)
+
+# create data set with adjusted means for plot
+df_rb.plot <- as.data.frame(summary(man.em.rb$emmeans) %>% 
+  left_join(data.frame(
+  FA = as.factor(names(df_test.rb[3:10])), 
+  rep.meas = seq(1, 8, 1) ), by = "rep.meas") )
+
+  
+rb.plot <- ggplot(data = df_rb.plot, aes(x = FA, y = emmean, fill = Treat)) + 
+  geom_bar(stat = "identity", position=position_dodge(), width = 0.8) +
+  geom_errorbar(aes(ymin=emmean-SE, ymax=emmean+SE), width=.2, position=position_dodge(.8)) +
+  scale_y_continuous(expand = c(0, 0), limits = c(0, 40)) + xlab("") + ylab("Fatty acid %") +
+  #scale_x_discrete(limits = level_order) +
+  scale_fill_manual( values  = c("gray30", "#009E73"), , name = "Diet", labels = c("MUFA", "PUFA") ) + 
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 10, color = "black", angle = -45, hjust = 0), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(),
+        legend.position = c(0.9, 0.87), legend.key.size = unit(5, 'mm'), legend.title=element_text(size=10) )
+  #annotate("text", x = 1, y = max(df_rb.plot[1,3], df_rb.plot[2,3]) + 4, label = "n.s.", size = 4) + 
+  #annotate("text", x = 2, y = max(df_rb.plot[3,3], df_rb.plot[4,3]) + 4, label = "n.s.", size = 4) +
+  #annotate("text", x = 3, y = max(df_rb.plot[5,3], df_rb.plot[6,3]) + 4, label = "***", size = 4) +
+  #annotate("text", x = 4, y = max(df_rb.plot[7,3], df_rb.plot[8,3]) + 4, label = "***", size = 4) + 
+  #annotate("text", x = 5, y = max(df_rb.plot[9,3], df_rb.plot[10,3]) + 4, label = "***", size = 4) +
+  #annotate("text", x = 6, y = max(df_rb.plot[11,3], df_rb.plot[12,3]) + 4, label = "n.s.", size = 4) + 
+  #annotate("text", x = 7, y = max(df_rb.plot[13,3], df_rb.plot[14,3]) + 4, label = "**", size = 4) + 
+  #annotate("text", x = 8, y = max(df_rb.plot[15,3], df_rb.plot[16,3]) + 4, label = "n.s.", size = 4) 
+
+```
+
+Composition of key fatty acids varied with experimental diet in plasma and blood cells in the thrushes (plasma: F~1,68~=103.27, p \< 0.001; blood cells: F~1,69~=61.229, p \< 0.001), and in plasma in the vireos (F~1,12~=3.7627, p = 0.04757), but not in the blood cells (F~1,18~=2.3263, p = 0.09789). These differences were mainly driven by different proportions of 18:1n9, 18:2n6 and 18:3n3 between the treatment groups, where the MUFA diet resulted in a comparatively higher proportion of 18:1n9 and the PUFA diet a higher proportion of 18:2n6.
+
+```{r, plot FA together, echo = F, include = T, fig.cap = "**Figure 2. Summary of fatty acid composition of the blood of Hermit Thrushes (*Catharus guttatus*) and Red-Eyed Viros (*Vireo olivaceus*) fed experimental diets.** A) Plasma and B) blood cells in hermit thrushes (blue and yellow colors), and C) plasma and D) blood cells in red-eyed viros (gray and green colors) fed diefferen diets (blue and gray bars = MUFA diet in thrushes and vireos, respecively; yellow and green brs = PUFA diet in thrushes and vireos, respectiely). Error barrs the 95% CI."}
+
+bp.plot <- ggdraw() + 
+  draw_plot( hp.plot, x = 0, y = 0.5, height = 0.5, width =0.5) +
+  draw_plot( hb.plot, x = 0.5, y = 0.5, height = 0.5, width =0.5) +
+  draw_plot( rp.plot, x = 0, y = 0, height = 0.5, width =0.5) +
+  draw_plot( rb.plot, x = 0.5, y = 0, height = 0.5, width =0.5) +
+  draw_plot_label(c("A)", "B)", "C)", "D)"), c(0, 0.5, 0, 0.5), c(1.0, 1.0, 0.50, 0.50), size = 10) 
+
+bp.plot
+
+ggsave(
+  filename = "FA_plot.jpg",
+  plot = bp.plot,
+  device = NULL,
+  path = NULL,
+  #scale = 1,
+  width = 200,
+  height = 150,
+  units = "mm",
+  dpi = 300 )
+
+```
+
+
+
+
+
+
+
+
+# Weather data
+
+```{r, Weather data for both HETH and REVI, echo = F, include = F}
+
+#### Preppare weather data ####
+
+# UWO-ESW
+
+weather_ESW <- readRDS("./Data_raw/NCEP_ESW_2024_2025_20260308.rds") %>%  # the RDS-file can be found in the weather data folder
+  mutate( year = year( date ), yday = yday(date),
+          wind_v = sqrt(uwind^2 + vwind^2),
+          wind_deg = (atan2(uwind, vwind)*(180/pi)) %% 360) %>% 
+  filter(yday <= 330 & yday >= 290) %>% 
+  filter( year %in% c(2024, 2025)) %>% 
+  mutate(lag1pres = pres-lag(pres), year = as.factor(year), yday = as.factor(yday))
+
+# Old Cut
+
+weather_OldCut <- readRDS("./Data_raw/NCEP_OldCut_2024_2025_20260308.rds") %>%  # the RDS-file can be found in the weather data folder
+  mutate( year = year( date ), yday = yday(date),
+          wind_v = sqrt(uwind^2 + vwind^2),
+          wind_deg = (atan2(uwind, vwind)*180/pi ) %% 360 ) %>% 
+  filter(yday <= 365 & yday >= 250) %>% 
+  filter( year == 2024) %>% 
+  mutate(lag1pres = pres-lag(pres), year = as.factor(year), yday = as.factor(yday))
+
+## check weather data 
+oc <- weather_OldCut %>% select( tempr, pres, vwind)
+
+# check correlations Old Cut
+pairs( oc )
+
+
+
+
+```
+
+# Migratory performance 
+
+## Hermit thrush 
+
+
+```{r, Load HETH Motus data (2024, 2025_ESW & 2025) and merge, echo = F, include = F}
+
+# In this chunk I load the motus data for HETH which are in three separate Motus projects (901, 1014 and 2025_ESW) , make initial filtering on dates to use (i.e. only autumn detection in 2024 and 2025), create new variables, add meta and experimental data, and finally merge the three data sets together. 
+
+# I will merge these three data set based on reduced variables needed for further analysis. This is because the ESW data do not have all columns. 
+
+
+# double check so no mfgIDs have been used in both years
+df_HETH_exp %>% group_by(mfgID) %>% summarise( n = n() ) %>% filter( n > 1 )
+
+
+## Load HETH2024 Motus data
+
+# Load 
+df_HETH2024 <- readRDS("./Data_generated/df_HETH2024_filtered.rds")  
+str(df_HETH2024) # check tructure
+
+df_HETH2024 %>% summarize( min = min(as_datetime(ts)), max = max(as_datetime(ts))) # Check dates
+
+
+ 
+          
+## Load HETH2025 remaining data
+
+# Load 
+df_HETH2025 <- readRDS("./Data_generated/df_HETH2025_filtered.rds")  # load Motus data
+str(df_HETH2025) # check tructure
+
+df_HETH2025 %>% summarize( min = min(as_datetime(ts)), max = max(as_datetime(ts))) # Check dates
+
+
+
+
+## Load HETH2025 ESW
+
+df_HETH2025_ESW <- read.csv("./Data_raw/ESW_2025_partial_20260720.csv", dec = ",", sep = ";" ) 
+
+# make vector for mfgID's usen in 2025
+mfgID_2025 <- df_HETH_exp %>% filter( Date.capt > "2025-09-01") %>% select( mfgID )  %>%  drop_na() %>% 
+  pull( mfgID )
+
+# Reduce the variables to be combined 
+df_HETH2025_ESW_red <- df_HETH2025_ESW %>%  
+  select(ts, mfgID, sig, sigSD, flag) %>% 
+  rename("motusFilter" = "flag", "sigsd" = "sigSD") %>% 
+  filter( mfgID %in% mfgID_2025, motusFilter == 1) %>% # this row removes all other detections than the mfgID used
+  mutate( recvDeployLat = 43.0742, 
+          recvDeployLon = -81.3373,
+          recvDeployName = "UWO-ESW" ) %>%  # add column for receiver name
+  add_column( batchID = NA )
+
+
+
+
+### Merge df_HETH2024_2, df_HETH2025_ESW_red and df_HETH2025_2 
+
+# first, extrct colnaames from df_HETH2025_ESW_red. This is what we want to "select" from the other df. 
+
+slct_variables <- as.factor( colnames(df_HETH2025_ESW_red) ) 
+
+# join the three df's, add experimental and meta data, and create new variables
+
+df_HETH_motus <- rbind( df_HETH2025_ESW_red, 
+                        df_HETH2025 %>% select( slct_variables ),
+                        df_HETH2024 %>% select( slct_variables )) %>%
+  left_join( df_HETH_exp %>% 
+               unite( Rel_time, Rel.date, Rel.time.UTC, sep = " ") %>%
+               select( mfgID, Treat, Rel_time, Track.exp ) %>% 
+               mutate( mfgID = as.factor( mfgID ), Rel_time = as_datetime( Rel_time ) ), by = "mfgID" ) %>% 
+  sunRiseSet(. , lat = "recvDeployLat", lon = "recvDeployLon", ts = "ts") %>% # adding sun-events
+  mutate( Time = as_datetime( ts ),
+          year = substr(Time, 1, 4),
+          yday = yday(Time),
+          yday_rel = yday( Rel_time) ) 
+
+
+
+```
+
+
+```{r, HETH experimental descriptives, echo = F, include = F, eval = F}
+
+
+# of all birds in captivity how many were used in different analysis
+
+df_HETH_exp %>% 
+  mutate( Year = substr( Date.capt, 1, 4 ) ) %>% 
+  group_by( Year, Treat, Diet.exp, Track.exp) %>% summarise( n = n() )
+         # Results/notes: Injured individual (2024 PUFA Yes/No), unexpected mortality (2024 PUFA No/No), early release (2025 PUFA No/No)
+
+
+# How many birds were detected at ESW 
+
+df_HETH_motus %>% 
+  filter( recvDeployName == "UWO-ESW") %>% 
+  group_by(mfgID, year, Treat) %>% summarise( n = n() ) %>% 
+  group_by(year, Treat)  %>%  summarise( n = n() ) 
+         # Results/notes: 6 individuals from the CONTRL treatment group is represented here. Only two of them seems to be real detections. All other ones were detected there before the actual releases at AFAR. 
+
+
+# How many birds per year and Treat were detected elsewhere?  MOVE this! 
+
+df_HETH_motus %>% 
+  filter( Track.exp == "Yes", Treat != "CONTR") %>% 
+  group_by( mfgID, Treat, recvDeployName, year) %>% summarise( n = n() ) %>% 
+  group_by( mfgID, year, Treat ) %>% summarise( n.stations = n() ) %>% ungroup() %>% 
+  mutate( more.one.station = ifelse( n.stations > 1, "Yes", "No") ) %>% 
+  group_by(year, Treat, more.one.station) %>% summarise( n = n()  )
+
+
+```
+
+In total 77 thrushes (2024: MUFA = 20, PUFA = 18; 2025: MUFA = 20, PUFA = 19) were released with radio transmitters at the release site (Environmental Sciences Western Field Station, just north of London, ON) and all thrushes were detected by the local Motus receiver. One thrush (PUFA) were only detected once by the receiver at the release site. Thus, the radio transmitter were assumed to have malfunctioned and were removed from further analysis. 
+
+
+```{r, create a grouped HETH df, echo = F, include = F}
+
+# This data frame will be used to 1) explore departure, simultatious detections where ESW is involved and potential returns to ESW, and 2) be the base for the migratory route and speed analysis. 
+
+# Create a grouped data frame. REMEMBER filtering on mfgID and 
+df_HETH_grouped <- df_HETH_motus %>% 
+  mutate( mfgID = as.factor( mfgID) ) %>% 
+  group_by(mfgID) %>% 
+  arrange( ts, .by_group = T )  %>% 
+  mutate( group = consecutive_id(recvDeployName) ) %>% ungroup() %>% 
+  group_by(mfgID, group) %>% 
+  mutate( min_time = min(Time), max_time = max(Time), min_ts = min(ts), max_ts = max(ts),  n.detect.group = n() ) %>% filter(row_number() == 1) %>% ungroup() %>% 
+  select( mfgID, Treat, year, recvDeployLat, recvDeployLon, recvDeployName, Track.exp, Rel_time, min_time, max_time, min_ts,
+          max_ts, group, n.detect.group ) %>% 
+  group_by( mfgID ) %>% mutate( nr.sites = n_distinct( recvDeployName ),  detcElsewhere = nr.sites > 1, 1, 0 )
+
+
+```
+
+
+### Release site departure
+
+```{r, Explore ESW detections , echo = F, include = F, eval = F}
+
+
+# Creating data set for simple exploration departure exploration #
+
+df_HETH_dep <- df_HETH_grouped %>% 
+  group_by(mfgID) %>% mutate( detElsewhere = n() )  %>% # NOTE HOW DO I DISSMISS ESW DETECTIONS BUT NOT THE FIRST ONE?
+  filter( recvDeployName == "UWO-ESW", Treat %in% c( "MUFA", "PUFA" ) ) %>% 
+   filter( !mfgID %in% c("506", "132") ) # here I remove two individuals that should not be included in analysis. 
+
+# Results/Note it seems like many individuals especially in 2025 have several grouped detections at ESW. Bellow I explore what these may be and if they actually return to ESW or if it is 1) simultanious detections by several stations when departing or 2) if it is unlikely detections. 
+
+# First, check how many tags were detected
+df_HETH_dep %>% 
+  distinct( mfgID ) %>% 
+  nrow() # 76 individuals, which makes sense
+
+# check how many were detected at ESW subsequental occations, i.e. left/or detected elsewhere and then at ESW again
+df_HETH_dep %>% 
+  group_by( mfgID) %>% filter( n() != 1) %>% distinct( mfgID ) %>% 
+  nrow() # 13 individuals had multiple grouped detections at ESW
+
+# Explore these detections in relation to the grouped data base
+H_sub_detect <- df_HETH_grouped %>% 
+  filter( mfgID %in% c( pull( df_HETH_dep %>%  group_by( mfgID) %>% filter( n() != 1) %>% distinct( mfgID ) %>%  droplevels() ))) %>% 
+  select( mfgID, recvDeployName, min_time, max_time, group, n.detect.group )
+# Results/notes: It seems like "returns" are unlikely. Either simultanious detections while moving or stoping over, or very very unlikely returns. For further departure analysis I will only use the first group/row of detections. 
+
+# create departure data frame based on above 
+
+# create data set with only ESW detections #
+
+df_H_relSite <- df_HETH_motus %>% 
+  filter( recvDeployName == "UWO-ESW" ) %>% 
+  mutate( across(where(is.character), factor) ) 
+
+str(df_H_relSite)
+  
+# plot activity data at ESW for visual inspection. Three tags seems to have died, or something have happened with them discuss. c(494, 507, 698)
+
+ID <- as.factor( unique(df_H_relSite$mfgID) )
+num.plots <- length(ID)  # define the number of plots to make
+my.plots <- vector( mode='list')  # initialize a vector
+
+for( i in ID ) {
+  
+  sub <- df_H_relSite %>% filter( mfgID == i ) %>% arrange(ts)
+  days_diff <- as.numeric(diff(range(sub$Time)))
+  plot1 <-  ggplot( data = sub, aes(x = Time, y = sig) ) + 
+    geom_point() +
+    geom_path() +
+    scale_x_datetime( date_labels = "%Y-%m-%d") +
+    geom_vline(aes(xintercept = sunrise), col = "orange") + 
+    geom_vline(aes(xintercept = sunset), col = "blue") +
+    ggtitle( paste0("mfgID_", i, ",", sub$Year )  )
+  print(plot1)
+  my.plots[[i]] <- recordPlot()
+
+}
+  
+# redirect to a pdf
+graphics.off() # turn off the default graphics device
+pdf('./Results/HETH_relSite_sig.pdf', onefile=TRUE) # create the pdf
+
+for (my.plot in my.plots) { # cycle through plots and replay & redirect to the pdf 
+  replayPlot(my.plot) # here, my.plot is just an index, like i
+}
+graphics.off() # turn off printing to pdf, and reset to default graphics device
+
+
+
+
+
+```
+
+
+
+```{r, HETH departure prep, include = F, echo = F }
+
+# Create a departure data set based on earlier exloration - partly same proceedure as making the grouped data set. 
+
+df_HETH_dep <-  df_HETH_motus %>% 
+  # Bellow chunk create a grouping of subsequent detections at a station
+  mutate( mfgID = as.factor( mfgID) ) %>% 
+  group_by(mfgID) %>% 
+  arrange( ts, .by_group = T )  %>% 
+  mutate( group = consecutive_id(recvDeployName),
+          detcElsewhere = ifelse( n_distinct(recvDeployName) > 1, 1, 0 ) )  %>% ungroup() %>% 
+  # Bellow chunk filters
+  filter( recvDeployName == "UWO-ESW", 
+          Treat %in% c( "MUFA", "PUFA" ), 
+          group == 1,
+          !mfgID %in% c("506", "132")) %>% 
+  # Bellow creates length of stay
+  group_by(mfgID) %>% 
+  mutate( length_stay = diff( range(ts) )/(60*60*24) )  %>% rename( "Dep_time" = "Time") %>% 
+  # Bellow gives last detection
+  slice_tail( n = 1) %>% ungroup() %>% 
+  # Bellow creating new yday-variables
+  mutate( yday_last = yday( Dep_time ),
+          closest_dep_sunset = as_datetime( ifelse(ts > (sunrise-60*60), sunset, sunset-24*60*60) ),
+          yday_closest_dep_sunset = yday(closest_dep_sunset),
+          span = (yday_closest_dep_sunset - yday_rel + 1 ),
+          yday_dep = yday(Dep_time))
+
+
+plot (ggplot() +
+  geom_boxplot( data = df_HETH_dep , aes( x = Treat, y = length_stay, fill = Treat ) ) + 
+    scale_fill_manual( values  = c("#0072B2", "#E69F00"))) + 
+  facet_wrap( ~ year )
+
+
+```
+
+
+
+```{r, HETH departure models, echo = T, include = T}
+
+
+# Survival analysis with time dependent covariates #
+
+# make a daily expantion which can be merged with weather data #
+h.daily <- df_HETH_dep %>% 
+  select(mfgID, year, yday_rel, yday_closest_dep_sunset ,span ) %>%  droplevels() %>% 
+  group_by(mfgID) %>% 
+  mutate( yday = yday_rel ) %>% 
+  complete( yday = full_seq( yday_rel : yday_closest_dep_sunset, 1),
+            yday_rel = yday_rel,
+            year = year,
+            yday_closest_dep_sunset = yday_closest_dep_sunset, 
+            span = span) %>%
+  mutate( year = as.factor(year), yday = as.factor(yday) ) %>% 
+  left_join( weather_ESW %>% 
+               select(-date) , by=c("year","yday")) %>% 
+  
+  rowwise() %>% mutate( obs.day = as.numeric(as.character(yday))-yday_rel )  
+
+# create dta fame to use for tmerge
+h.merge_df <- df_HETH_dep %>%
+  select(mfgID, Treat, year, yday_rel, span, yday_closest_dep_sunset) %>%  droplevels() %>% 
+  rename( event1.yday = yday_closest_dep_sunset)
+
+print(h.merge_df[1:6,])
+
+h.merge1 <- tmerge( data1 = h.merge_df[,1:5], data2 = h.merge_df, id = mfgID, tstop = span)
+h.merge2 <- tmerge(data1 = h.merge1, data = h.daily, id = mfgID, yday = tdc(obs.day, yday))
+h.merge3 <- tmerge(data1 = h.merge2, data = h.daily, id = mfgID, tempr = tdc(obs.day, tempr))
+h.merge4 <- tmerge(data1 = h.merge3, data = h.daily, id = mfgID, pres = tdc(obs.day, pres))
+h.merge5 <- tmerge(data1 = h.merge4, data = h.daily, id = mfgID, lag1pres = tdc(obs.day,lag1pres))
+h.merge6 <- tmerge(data1 = h.merge5, data = h.daily, id = mfgID, vwind = tdc(obs.day, vwind))
+h.merge7 <- tmerge(data1 = h.merge6, data = h.merge_df, id = mfgID, move = event(span)) %>% arrange( mfgID )
+
+h.merge7alt <- h.merge7 %>% 
+  left_join( df_HETH_dep %>%  select( mfgID, detcElsewhere), by = "mfgID" ) %>% filter( detcElsewhere == 1) # this df only include data sets with individuals detected elsewhere, i.e individuals we know for sure have departet
+
+
+# All individuals
+h.mod1 <- coxph( Surv(tstart, tstop, move) ~ Treat*year + tempr + lag1pres + vwind , data = h.merge7 ) 
+h.mod1_final <- step(h.mod1, direction = "backward")
+summary(h.mod1_final)
+
+
+# Individuals detected elswhere 
+h.mod2 <- coxph( Surv(tstart, tstop, move) ~ Treat*year + tempr + lag1pres + vwind, data = h.merge7alt ) 
+h.mod2_final <- step(h.mod2, direction = "backward")
+summary(h.mod2_final)
+
+#models <- list(h.mod6, h.mod7, h.mod8, h.mod9, h.mod10)
+#mod.names <- c("6", "7", "8", "9", "10")
+#aictab(cand.set = models, modnames = mod.names)
+#summary(h.mod7)
+
+# plots
+
+h.curve.dep.2024 <- survfit( Surv(span) ~ Treat + year, data = df_HETH_dep %>% filter( year == 2024, detcElsewhere == 1)   )
+h.curve.dep.2025 <- survfit( Surv(span) ~ Treat + year, data = df_HETH_dep %>% filter( year == 2025, detcElsewhere == 1)   )
+
+h.surv.24.plot <- ggsurvplot(h.curve.dep.2024, 
+           xlab = "", 
+           ylab = "Prob. of staying", 
+           conf.int = T, surv.median.line = "hv",
+           palette = c( "#0072B2", "#E69F00" ),
+           legend = "none")
+
+h.surv.25.plot <- ggsurvplot(h.curve.dep.2025, 
+           xlab = "", 
+           ylab = "Prob. of staying", 
+           conf.int = T, surv.median.line = "hv",
+           palette = c( "#0072B2", "#E69F00" ),
+           legend = c(0.88, 0.8),
+           legend.title = "Diet",
+           legend.labs = c("MUFA", "PUFA" )) 
+
+h.surv.24.plot <- h.surv.24.plot$plot # this transforms the ggsurv object to a ggplot object. 
+h.surv.25.plot <- h.surv.25.plot$plot # this transforms the ggsurv object to a ggplot object. 
+
+# avergaes
+df_HETH_dep %>% group_by(  year, Treat ) %>% 
+  summarise( n = n(), median =median( length_stay ), mean = mean(length_stay), sd = sd(length_stay), min = min(length_stay), max = max(length_stay) )
+
+df_HETH_dep %>% filter(detcElsewhere == 1) %>% 
+  group_by(  Treat ) %>% summarise( n = n(), median = median(length_stay), mean = mean(length_stay), sd = sd(length_stay), min = min(length_stay), max(length_stay) )
+
+
+df_HETH_dep %>% group_by(  year, Treat ) %>% summarise( n = n(), mean = mean(length_stay), sd = sd(length_stay) )
+
+
+```
+
+Including all thrushes, diet did not have any effect on length of stay after release in the best supported model (n = 76, z = 1.621, p = 0.105), although it appeared that thrushes fed the PUFA diet departed earlier ( MUFA: n = 40, median = 9.320 days, range = 0.207-27.100 days; PUFA: n = 36, median = 8.765 days, range = 0.438-26.998 days). However when only including individuals which were detected elsewhere (i.e. known to have departed) diet had an effect (n = 51, z = 2.286, p = 0.0223), still with thrushes fed the PUFA diet departing earlier (MUFA: n = 29, median = 9.326 days, range = 0.207-27.100 days; PUFA: n = 22,  median = 8.042 days, range = 0.438-16.297 days). Year also had a significant effect in both models (all individuals: n = 76, z = -5.767, p < 0.001; reduced: n = 51, z = -4.991, p < 0.001). This was explained by the on average longer length of stay for both treatment groups in 2025 compared to 2024 (all individuals MUFA 2024: median = 3.588 days, PUFA 2024: median = 1.011 days, MUFA 2025: median = 14.845 days, PUFA 2025: median = 11.858 days) (Fig. 3A & B).
+
+
+### Migration routes 
+
+```{r, HETH migration route df, echo = F, include = F}
+
+# Here I create a migr datset in which simultanious detections have been pooled and a average position was calculated. Sometimes a "Generated" position could be the second detection site. This happens when the second station (after release site) is simultnious with the departure from the release site. This data set is also used to calculate migration speed/pace
+
+
+df_HETH_migr <- data.frame()
+ID <- unique(df_HETH_grouped$mfgID)
+
+for(i in ID){
+  
+  temp <- df_HETH_grouped %>% 
+  filter( mfgID == i) %>% 
+  #select(  -motusTagID, -tagDeployID) %>%  # not ncluded in present HETH df's 
+  mutate( time.diff = ( min_ts -lag(max_ts) )/(60),
+          lon2 = lag(recvDeployLon), lat2 = lag(recvDeployLat)) %>% 
+  relocate(lat2, .after = recvDeployLon) %>% relocate( lon2, .after = lat2) %>%
+  rowwise() %>% mutate( dist = distGeo( c(recvDeployLon, recvDeployLat), c(lon2, lat2) )/1000 ) %>%
+  group_by( mfgID ) %>% 
+  mutate( #cum.dist = cumsum( replace_na(dist, 0) ),
+          sim.detct = case_when(  lead(time.diff) < 5 ~ TRUE,
+                                  time.diff < 5 ~ TRUE, 
+                                  time.diff >= 5 ~ FALSE ),
+          sim.detct = replace(sim.detct, row_number() == 1, FALSE ),
+          group2 = consecutive_id( sim.detct) ) %>% 
+  mutate( dupl = FALSE )
+
+ 
+  # Bellow I collaps the simultanious detctions and add to the df
+temp2 <- bind_rows( temp, temp%>% filter( (sim.detct == TRUE & dupl == FALSE) ) %>% 
+               #group_by( mfgID, Treat ) %>% 
+               mutate( mfgID = mfgID, 
+                          Treat = Treat,
+                          year = year,
+                          recvDeployLon = mean(recvDeployLon),
+                          recvDeployLat = mean(recvDeployLat),
+                          lat2 = NA,
+                          lon2 = NA, 
+                          recvDeployName = "Generated", 
+                          min_time = min(min_time), 
+                          max_time = max(max_time), 
+                          min_ts = min(min_ts),
+                          max_ts = max(max_ts),
+                          Tarck.exp = Track.exp, 
+                          group = NA,
+                          n.detect.group = sum(n.detect.group),
+                          detcElsewhere = detcElsewhere,
+                          time.diff = NA,  
+                          dist = NA,
+                          sim.detct = TRUE,
+                          group2 = NA,
+                          dupl = TRUE) %>% 
+               slice_head() )  %>%
+  # Bellow I filter out the all simultanious detections leaving only the collapsed row(s) and arrange after time
+  filter( !(sim.detct == TRUE & dupl == FALSE) ) %>% arrange( min_ts ) %>% 
+  # Bellow I recalculate diff.time, distance etc and dropping values used for the above operations
+  select(  - dist, - group, -group2) %>% 
+  mutate( time.diff = ( min_ts -lag(max_ts) )/(60),
+          lon2 = lag(recvDeployLon), lat2 = lag(recvDeployLat) ) %>% 
+  #relocate(lat2, .after = recvDeployLon) %>% relocate( lon2, .after = lat2) %>% 
+  rowwise () %>% mutate( dist =  distGeo( c(recvDeployLon, recvDeployLat), c(lon2, lat2) )/1000) %>% ungroup() %>% 
+  mutate( cum_dist = cumsum( replace_na( dist, 0 ) ))
+
+df_HETH_migr <- rbind( df_HETH_migr, temp2 )
+
+}
+
+# explore the individual duration range between the last detection at ESW and the first detection of the last cluster
+
+df_HETH_migr %>% 
+  group_by( mfgID) %>% mutate( duration = as.numeric( ( last( min_ts ) - first( max_ts ) )/( 60*60*24 ) ) ) %>% 
+  filter( duration > 0 ) %>% ungroup() %>% 
+  group_by( Treat ) %>% 
+  summarise( mean = mean( duration ), sd = sd( duration ), min= min( duration ), max = max( duration ))
+
+```
+
+
+```{r, HETH map, echo = F, include = T}
+
+
+
+source("./stadiakey.R") # find API for stadiamaps
+
+
+# For HETH, there are more individuaals which are not detected outside southern Ontario. For the maps here I will first filter away indiviuals only observed at ESW and I will make two maps. One zoomed up on southern Ontario and filtered on these individuals, and one which shows larger patterns. 
+
+
+# Map 
+
+df_HETH_map <- df_HETH_migr %>% 
+  group_by( mfgID ) %>%  filter( Treat != "CONTR", Track.exp == "Yes", detcElsewhere != 0 ) %>% droplevels()
+
+h.bbox <- c( left = min( df_HETH_map$recvDeployLon ) - 0.5  ,
+                      bottom = min( df_HETH_map$recvDeployLat ) -1.21 ,
+                      right = max( df_HETH_map$recvDeployLon ) + 0.5  ,
+                      top = max( df_HETH_map$recvDeployLat ) + 1.21 )
+                      
+                      
+base_map_HETH <- get_stadiamap(bbox = h.bbox,
+                            maptype = "stamen_terrain_background",
+                            zoom = 8,
+                            color = "color")
+
+#save( base_map_HETH, file = "./Data_generated/base_map_HETH.rda")
+
+
+HETH_map_all <- ggmap(base_map_HETH) + 
+  geom_path( data = df_HETH_map,
+             aes( x = recvDeployLon, y = recvDeployLat, 
+                  group = as.factor(mfgID), color = Treat), linewidth = 1 ) + 
+  #geom_point( data = df_HETH_migr %>% group_by(mfgID) %>%  filter( row_number() <= n()-1 ), 
+              #aes( x = recvDeployLon, y = recvDeployLat, shape = Treat, fill = Treat ), size = 1 ) +
+  geom_segment( data = df_HETH_map %>%  group_by(mfgID) %>% slice_tail() %>% filter( cum_dist > 200 ), 
+                aes(x = lon2, xend = recvDeployLon, y = lat2, yend = recvDeployLat, color = Treat), 
+                arrow = arrow( length = unit(0.2, "cm") ) ) +
+  geom_point( data = df_HETH_map %>%  head(1), 
+              aes( x = recvDeployLon, y = recvDeployLat ), color = "black", size = 4, shape = 16 ) +
+  #scale_shape_manual(values=c(21, 23)) + 
+  #scale_fill_manual( values  = c("#0072B2", "#E69F00")) +
+  scale_color_manual( values  = c("#0072B2", "#E69F00") ) +
+  ylab("Latitude")+
+  scale_x_continuous( name = "Longitude", expand = c(0,0) ) +
+  theme( panel.border = element_rect(colour = "black"),
+        axis.text = element_text( size = 8 ),
+        text = element_text( size = 8 ),
+        axis.title = element_text( size = 10 ),
+        strip.text = element_text( size = 12 ),
+        legend.position = ( c( 0.8, 0.15 ) ),
+        legend.title = element_blank() ) +
+  annotate("text", label = "Lake Ontario", fontface="italic", x = -78, y = 43.6, size = 3) 
+
+df_HETH_map %>% group_by( mfgID) %>% slice_tail() %>% ungroup() %>% group_by( Treat ) %>% 
+  summarise( n = n(), mean = mean( cum_dist), sd = sd(cum_dist  ), min=min( cum_dist ), max = max( cum_dist ))
+
+```
+
+In total, 51 of the 76 thrushes were detected at least by one other receiver station (MUFA: n = 29, PUFA: n = 22), and for 37 individuals the recorded  minimum distance surpassed 200 km (MUFA n = 23, PUFA n = 14). Among these, the average minimum distance traveled was 366.1968 km (n = 29, SD = 230.7842 km, range = 17.71062-869.937 km) and 336.7910 km (n = 22, SD = 196.2024 km, range = 33.4212-741.303 km), and the the average duration (from last detection at UWO-ESW to the first detection at the last receiver) was 8.72 days (n = 29, SD = 7.72 days, range = 0.00546-27.0 days) and 8.35 days (n = 22, SD = 6.38, range = 0.152-24.7 days) for individuals fed the MUFA and PUFA diet, respectively. The migratory routes post-release varied from a SW to SE direction (Fig. 4A).
+
+
+### Minimum migration speed
+
+
+```{r, HETH migration speed/pace, echo = F, include = F }
+
+### calculate minimum MIGRATION speed - including time spent on release site
+
+# make df
+df_HETH_min.speed <- df_HETH_migr %>% 
+  select( mfgID, Treat, recvDeployName, min_time, max_time, min_ts, max_ts, cum_dist, Track.exp ) %>%
+      filter( Treat != "CONTR", Track.exp == "Yes") %>% 
+    group_by( mfgID ) %>%  mutate( duration = ( last(min_ts) - first( min_ts ) )/(60*60*24) ) %>% 
+      slice_tail() %>% ungroup() %>%
+  filter( duration > 0) %>% 
+  rowwise() %>% mutate( speed = cum_dist/duration , year = as.factor( substr(min_time, 1, 4) ) ) 
+
+ggplot( data = df_HETH_min.speed) +
+  geom_boxplot( aes( x = Treat, y = speed ) ) +
+  facet_grid( ~year )
+
+# model 
+h.speed.mod <-  lm( speed ~ Treat*year , 
+    data = df_HETH_min.speed  ) 
+
+#h.speed.mod2_final <- step(h.speed.mod2, direction = "backward")
+summary(h.speed.mod)
+anova( h.speed.mod)
+h.speed.em <- emmeans( h.speed.mod, pairwise ~ Treat*year  )
+summary(h.speed.em$emmeans)
+
+h.speed.plot <- ggplot( data = df_HETH_min.speed ) +
+  geom_boxplot( aes( x = Treat, y = speed, fill = Treat ), outlier.shape = NA ) +
+  geom_jitter( aes( x = Treat, y = speed ), , width = 0.1, shape = 19, size = 2 ) +
+  scale_fill_manual( values  = c("#0072B2", "#E69F00")) +
+  scale_y_continuous( name = expression("Migration speed"~("km day"^"-1") )) +
+  scale_x_discrete( name = "Diet treatment") +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 8, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(), legend.position = "none" ) + 
+  facet_grid( ~ factor( year, levels = c( "2024", "2025" ))) 
+
+
+h.speed.plot2 <- ggplot() +
+  geom_errorbar(data = as.data.frame(summary(h.speed.em$emmeans) ) , 
+                aes(x = Treat, y = emmean, group = Treat, ymin = emmean-SE, ymax = emmean+SE, color = Treat),
+                position=position_dodge(0.4), linewidth = 0.5, width = 0) +
+  #geom_line( data = Hmass.test.plot.df, aes( x = Time, y = emmean, shape = Treat, color = Treat, group = Treat ), 
+            #position = position_dodge(0.3), linewidth = 0.8 ) + 
+  geom_point( data = as.data.frame(summary(h.speed.em$emmeans) ), 
+              aes( x = Treat, y = emmean, shape = Treat, color = Treat ), size = 4, position =
+                position_dodge(0.4)) +
+  #geom_point( data = df_mass %>% filter( Time == "Capt.mass" | Time == "Bleed.mass") %>% 
+                #left_join( df_master %>% select(Bird.ID, Treat), by = "Bird.ID") %>% drop_na() %>% droplevels(), 
+              #aes(x = Time, y = Mass, fill = Treat), position = position_jitterdodge(0.5) ) + 
+  scale_color_manual( values  = c("#0072B2", "#E69F00"), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_shape_manual( values  = c(16, 17), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  #scale_x_discrete( labels = c("Capture", "End")) + 
+  scale_y_continuous(  limits = c(14, 40), name = expression(paste("Min. migr. speed (km ", day^-1, ")" ) ) ) +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 8, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(),
+        legend.position = c(0.85, 0.85) ) + 
+  facet_wrap( ~ factor( year, levels = c( "2024", "2025" )))
+
+# descriptives 
+
+df_HETH_min.speed %>% 
+  group_by( year, Treat ) %>% summarise( n = n(), mean  = mean( speed ), sd = sd(speed), min = min( speed), max = max(speed) )
+
+
+```
+The average minimum migration speed (i.e. including the duration at the release site) for thrushes fed the MUFA diet was 19.576 km day^-1^ (n = 15, SD = 9.268, range = 8.014-79.485) and 21.682 km day^-1^ (n = 14, SD = 15.781 day^-1^, range = 0.612-55.466 day^-1^) in 2024 and 2025, respectively. For thrushes fed the PUFA diet the average speed was 34.366 km day^-1^ (n = 10, SD = 22.379 day^-1^, range = 8.104-79.485 day^-1^) and 18.738 km day^-1^ (n = 12, SD = 11.713 day^-1^, range = 2.507-39.003 day^-1^). There was a significant interactive effect of diet (treatment) and year on minimum migration speed (F~1,47~ = 4.3980, p = 0.04139), which was driven by the higher speed for thrushes fed the PUFA diet in 2024 (Fig. 5A). However, a Turkey's post-hoc test revealed no significant differences among diet groups and year, although there was a trend when comparing individuals fed PUFA in 2024 and 2025 (p = 0.0821), and when comparing individuals fed PUFA and MUFA in 2024 (p = 0.0854).  
+
+
+```{r, HETH pace, echo = F, include = F, eval = F}
+
+# Net displacemnet 
+
+df_HETH_migr %>% 
+  filter( Treat != "CONTR", Track.exp == "Yes", detcElsewhere == 1) %>% 
+  select(mfgID, Treat, recvDeployLon, recvDeployLat, lon2, lat2, min_ts, max_ts) %>%
+  group_by(mfgID) %>% 
+  mutate( rel.lon = first(recvDeployLon), rel.lat = first(recvDeployLat) ) %>% ungroup() %>% 
+  rowwise() %>% mutate( net.disp = distGeo( c( recvDeployLon, recvDeployLat ), c( rel.lon, rel.lat) ) / 1000 ) 
+
+
+duration = ( last(min_ts) - first( min_ts ) )/(60*60*24)
+
+
+## cumulative displacement - irrespective of latitude 
+
+h.prog.plot <- ggplot( data = df_HETH_migr %>%  
+          select( mfgID, Treat, min_time, max_time, recvDeployLon, recvDeployLat, cum_dist) %>% 
+            left_join( df_HETH_dep %>% select( mfgID, yday_dep ), by = "mfgID") %>% 
+            group_by(mfgID) %>%  
+            slice(-1) %>% 
+            mutate( yday= yday( min_time ), 
+                    days = yday-yday_dep, year = as.factor( substr(min_time, 1, 4) )   ) %>% 
+            filter( cum_dist > 0, Treat != "CONTR", mfgID != "130" ) ) + 
+  geom_point( aes( x = days, y = cum_dist, color = Treat, shape = Treat ), size = 2 ) +
+  geom_smooth( method =  lm, aes( x = days , y = cum_dist, color = Treat,   group = Treat) ) +
+  scale_color_manual( values  = c("#0072B2", "#E69F00")) +
+  scale_shape_manual( values  = c(16, 17), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_y_continuous( name = "Cumulative distance (km)") + 
+  scale_x_continuous( name = "Days since departure" ) +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 8, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(), legend.position = "none" ) + 
+  facet_grid( ~year)
+
+mod1 <- lmer( cum_dist ~ Treat * days * year  + (1|mfgID), 
+             data = df_HETH_migr %>% 
+          select( mfgID, Treat, min_time, max_time, recvDeployLon, recvDeployLat, cum_dist) %>% 
+            left_join( df_HETH_dep %>% select( mfgID, yday_dep ), by = "mfgID") %>% group_by(mfgID) %>%  slice(-1) %>% 
+            mutate( yday= yday( min_time ), days = yday-yday_dep, year = as.factor( substr(min_time, 1, 4) )  ) %>% 
+            filter( cum_dist > 0, Treat != "CONTR", mfgID !=130 ) )
+summary( mod1)
+anova( mod1 )
+emtrends(mod1, ~ Treat*year, var = "days")
+
+```
+ 
+
+
+
+
+## Red-eyed vireo 
+
+### Loading meta-data and Motus data
+
+
+```{r, Load REVI Motus data, echo = F, include = F}
+# I will merge these three data set based on reduced variables needed for further analysis. This is because the ESW data do not have all columns. 
+
+
+# double check so no mfgIDs have been used in both years
+df_REVI_exp %>% drop_na(mfgID) %>% group_by(mfgID) %>% summarise( n = n() ) %>% filter( n > 1 )
+
+
+## Load REVI 2024 autumn data
+
+# Load 
+df_REVI2024 <- readRDS("./Data_generated/df_REVI2024_filtered.rds")  
+str(df_REVI2024) # check tructure
+
+df_REVI2024 %>% summarize( min = min(as_datetime(ts)), max = max(as_datetime(ts))) # Check dates
+
+# Join with df_REVI_exp and create new variables 
+
+df_REVI_motus <- df_REVI2024 %>% 
+  left_join( df_REVI_exp %>% 
+               unite( Rel_time, Rel.date, Rel.time.UTC, sep = " ") %>%
+               select( mfgID, Treat, Rel_time ) %>% 
+               mutate( mfgID = as.factor( mfgID ), Rel_time = as_datetime( Rel_time ) ), by = "mfgID" ) %>% 
+  sunRiseSet(. , lat = "recvDeployLat", lon = "recvDeployLon", ts = "ts") %>% # adding sun-events
+  mutate( Time = as_datetime( ts ),
+          year = substr(Time, 1, 4),
+          yday = yday(Time),
+          yday_rel = yday( Rel_time) ) %>% 
+  filter( mfgID != "538") # This one is a spring bird, which is for some reason not filtered away initially. 
+
+
+
+
+```
+
+
+
+```{r, REVI experimental descriptives, echo = F, include = F}
+
+
+## Some descriptives ##
+
+# of all birds in captivity how many were used in different analysis
+
+df_REVI_exp %>% 
+  mutate( Year = substr( Date.capt, 1, 4 ) ) %>% 
+  group_by( Year, Treat, Track.exp ) %>% summarise( n = n() )
+        
+
+
+```
+
+
+
+### Release site departure
+
+```{r, REVI create a grouped HETH df, echo = F, include = F}
+
+# This data frame will be used to 1) explore departure, simultatious detections where ESW is involved and potential returns to ESW, and 2) be the base for the migratory route and speed analysis. 
+
+# Create a grouped data frame. REMEMBER filtering on mfgID and 
+df_REVI_grouped <- df_REVI_motus %>% 
+  mutate( mfgID = as.factor( mfgID) ) %>% 
+  group_by(mfgID) %>% 
+  arrange( ts, .by_group = T )  %>% 
+  mutate( group = consecutive_id(recvDeployName) ) %>% ungroup() %>% 
+  group_by(mfgID, group) %>% 
+  mutate( min_time = min(Time), max_time = max(Time), 
+          min_ts = min(ts), max_ts = max(ts),  
+          n.detect.group = n(),
+          dep.sunrise = last(sunrise), dep.sunset = last(sunset)) %>% 
+  filter(row_number() == 1) %>% ungroup() %>% 
+    select( mfgID, motusTagID, tagDeployID, Treat, year, recvDeployLat, recvDeployLon, recvDeployName, Rel_time, min_ts,
+            max_ts, min_time, max_time, dep.sunrise, dep.sunset, group, n.detect.group ) %>% 
+  group_by( mfgID ) %>% mutate( nr.sites = n_distinct( recvDeployName ),  detcElsewhere = ifelse( nr.sites > 1, 1, 0 ) )
+ 
+
+```
+
+
+
+```{r, REVI Explore Old Cut detections , echo = F, include = F, eval = F}
+
+### Departure exploration ###
+
+# First, check how many tags were detected at Old Cut
+df_REVI_grouped %>% 
+  filter( recvDeployName == "Old Cut Woodshop") %>% 
+  distinct( mfgID ) %>% 
+  nrow() # 20 individuals, which makes sense
+
+# explore how many individuals were only detected only at Old Cut
+df_REVI_grouped %>% filter( detcElsewhere == 0 ) %>% distinct( mfgID ) %>% nrow() # only 4 individuals were only detected by Old Cut
+
+# check how many were detected at Old cut subsequental occations, i.e. left/or detected elsewhere and then at Old Cut again
+df_REVI_grouped %>% 
+  filter( recvDeployName == "Old Cut Woodshop") %>% 
+  group_by( mfgID) %>% filter( n() != 1) %>% distinct( mfgID ) %>% 
+  nrow() # 0 individuals had returns to Old Cut GOOD! But some individuals where detected subsequently at close locations. HOW TO DEAL WIT THIS? This may not be a direct issue for departure estimation, but may be a problem when calculating speed.
+
+# How many departures seemed to have been nocturnal? 
+
+df_REVI_grouped %>% 
+  group_by( mfgID ) %>% slice_head( ) %>% ungroup() %>% 
+  mutate( closest_sunset = as_datetime(ifelse(max_ts > (dep.sunrise-60*60), dep.sunset, dep.sunset-24*60*60)),
+          depart_sunset = difftime( max_ts, closest_sunset, units = "hours"),
+          nocturnal = ifelse(depart_sunset < 10 & depart_sunset > -1, 1,0) ) %>% 
+  filter( detcElsewhere == 1) %>% group_by( nocturnal ) %>%  summarise( n = n() ) 
+
+
+### explore raw departure signal patterns from Old Cut ###
+
+df_R_relSite <- df_REVI_motus %>% 
+  filter( recvDeployName == "Old Cut Woodshop" ) %>% 
+  mutate( across(where(is.character), factor) ) 
+
+  
+# plot activity data at ESW for visual inspection. Three tags seems to have died, or something have happened with them discuss. c(494, 507, 698)
+
+ID <- as.factor( unique(df_R_relSite$mfgID) )
+num.plots <- length(ID)  # define the number of plots to make
+my.plots <- vector( mode='list')  # initialize a vector
+
+for( i in ID ) {
+  
+  sub <- df_R_relSite %>% filter( mfgID == i ) %>% arrange(ts)
+  days_diff <- as.numeric(diff(range(sub$Time)))
+  plot1 <-  ggplot( data = sub, aes(x = Time, y = sig) ) + 
+    geom_point() +
+    geom_path() +
+    scale_x_datetime( date_labels = "%Y-%m-%d") +
+    geom_vline(aes(xintercept = sunrise), col = "orange") + 
+    geom_vline(aes(xintercept = sunset), col = "blue") +
+    ggtitle( paste0("mfgID_", i, ",", sub$Year )  )
+  print(plot1)
+  my.plots[[i]] <- recordPlot()
+
+}
+  
+# redirect to a pdf
+graphics.off() # turn off the default graphics device
+pdf('./Results/REVI_relSite_sig.pdf', onefile=TRUE) # create the pdf
+
+for (my.plot in my.plots) { # cycle through plots and replay & redirect to the pdf 
+  replayPlot(my.plot) # here, my.plot is just an index, like i
+}
+graphics.off() # turn off printing to pdf, and reset to default graphics device
+
+
+
+
+```
+
+
+```{r, REVI departure prep, include = F, echo = F }
+
+# Create a departure data set - partly same proceedure as making the grouped data set. 
+
+df_REVI_dep <-  df_REVI_motus %>% 
+  # Bellow chunk create a grouping of subsequent detections at a station
+  mutate( mfgID = as.factor( mfgID) ) %>% 
+  group_by(mfgID) %>% 
+  arrange( ts, .by_group = T )  %>% 
+  mutate( group = consecutive_id(recvDeployName),
+          detcElsewhere = ifelse( n_distinct(recvDeployName) > 1, 1, 0 ) )  %>% ungroup() %>% 
+  # Bellow chunk filters
+  filter( recvDeployName == "Old Cut Woodshop", 
+          group == 1 ) %>%  
+  # Bellow creates length of stay
+  group_by(mfgID) %>% 
+  mutate( length_stay = diff( range(ts) )/(60*60*24) )  %>% rename( "Dep_time" = "Time") %>% 
+  # Bellow gives last detection
+  slice_tail( n = 1) %>% ungroup() %>% 
+  # Bellow creating new yday-variables
+  mutate( yday_dep = yday( Dep_time ),
+          closest_dep_sunset = as_datetime( ifelse(ts > (sunrise-60*60), sunset, sunset-24*60*60) ),
+          yday_closest_dep_sunset = yday(closest_dep_sunset),
+          span = (yday_closest_dep_sunset - yday_rel + 1 ) )
+
+
+plot (ggplot() +
+  geom_boxplot( data = df_REVI_dep , aes( x = Treat, y = length_stay, fill = Treat ) ) + 
+    scale_fill_manual( values  = c("gray30", "#009E73"))) 
+
+
+
+
+
+
+```
+
+
+
+```{r, REVI models used, echo = T, include = T}
+
+# Survival analysis with time dependent covariates #
+
+# make a daily expantion which can be merged with weather data #
+r.daily <- df_REVI_dep %>% 
+  select(mfgID, year, yday_rel, yday_closest_dep_sunset ,span ) %>%  droplevels() %>% 
+  group_by(mfgID) %>% 
+  mutate( yday = yday_rel ) %>% 
+  complete( yday = full_seq( yday_rel : yday_closest_dep_sunset, 1),
+            yday_rel = yday_rel,
+            year = year,
+            yday_closest_dep_sunset = yday_closest_dep_sunset, 
+            span = span) %>%
+  mutate( year = as.factor(year), yday = as.factor(yday) ) %>% 
+  left_join( weather_OldCut %>% 
+               select(-date) , by=c("year","yday")) %>% 
+  rowwise() %>% mutate( obs.day = as.numeric(as.character(yday))-yday_rel )  
+
+# create dta fame to use for tmerge
+r.merge_df <- df_REVI_dep %>%
+  select(mfgID, Treat, year, yday_rel, span, yday_closest_dep_sunset) %>%  droplevels() %>% 
+  rename( event1.yday = yday_closest_dep_sunset)
+
+print(r.merge_df[1:6,])
+
+# Cox proportional hazard models 
+
+r.merge1 <- tmerge( data1 = r.merge_df[,1:5], data2 = r.merge_df, id = mfgID, tstop = span)
+r.merge2 <- tmerge(data1 = r.merge1, data = r.daily, id = mfgID, yday = tdc(obs.day, yday))
+r.merge3 <- tmerge(data1 = r.merge2, data = r.daily, id = mfgID, tempr = tdc(obs.day, tempr))
+r.merge4 <- tmerge(data1 = r.merge3, data = r.daily, id = mfgID, pres = tdc(obs.day, pres))
+r.merge5 <- tmerge(data1 = r.merge4, data = r.daily, id = mfgID, lag1pres = tdc(obs.day,lag1pres))
+r.merge6 <- tmerge(data1 = r.merge5, data = r.daily, id = mfgID, vwind = tdc(obs.day, vwind))
+r.merge7 <- tmerge(data1 = r.merge6, data = r.merge_df, id = mfgID, move = event(span)) %>% arrange( mfgID )
+
+r.merge7alt <- r.merge7 %>% 
+  left_join( df_REVI_dep %>%  select( mfgID, detcElsewhere), by = "mfgID" ) %>% filter( detcElsewhere == 1) # this df only include data sets with individuals detected elsewhere, i.e individuals we know for sure have departet
+
+# All individuals
+r.mod1 <- coxph( Surv(tstart, tstop, move) ~ Treat, data = r.merge7 )
+r.mod2 <- coxph( Surv(tstart, tstop, move) ~ Treat + tempr, data = r.merge7 )
+r.mod3 <- coxph( Surv(tstart, tstop, move) ~ Treat + tempr + pres , data = r.merge7 )
+r.mod4 <- coxph( Surv(tstart, tstop, move) ~ Treat + tempr + pres + vwind, data = r.merge7 ) 
+
+final_model_r <- step(r.mod4, direction = "backward")
+summary(final_model_r)
+
+models.r.all <- list(r.mod1, r.mod2, r.mod3, r.mod4)
+mod.names.r.all <- c("1", "2", "3", "4")
+aictab(cand.set = models.r.all, modnames = mod.names.r.all)
+summary(r.mod1)
+
+
+
+# Individuals detected elswhere 
+r.mod5 <- coxph( Surv(tstart, tstop, move) ~ Treat, data = r.merge7alt )
+r.mod6 <- coxph( Surv(tstart, tstop, move) ~ Treat + tempr, data = r.merge7alt )
+r.mod7 <- coxph( Surv(tstart, tstop, move) ~ Treat + tempr + pres, data = r.merge7alt )
+r.mod8 <- coxph( Surv(tstart, tstop, move) ~ Treat + tempr + pres + vwind, data = r.merge7alt ) 
+
+final_model_r2 <- step(r.mod8, direction = "backward")
+summary(final_model_r2)
+
+models.r.sub <- list(r.mod5, r.mod6, r.mod7, r.mod8)
+mod.names.r.sub <- c("5", "6", "7", "8")
+aictab(cand.set = models.r.sub, modnames = mod.names.r.sub)
+summary(r.mod5)
+
+
+# plot
+
+r.curve.dep <- survfit( Surv(span) ~ Treat, data = df_REVI_dep %>% filter( detcElsewhere == 1 )   )
+r.surv.plot <- ggsurvplot( r.curve.dep, 
+                          xlab = "Days since release", 
+                          ylab = "Prob. of staying", 
+                          conf.int = T, surv.median.line = "hv", 
+                          palette = c("gray30", "#009E73"), 
+                          legend = c( 0.88, 0.8 ),
+                          legend.title = "Diet",
+                          legend.labs = c("MUFA", "PUFA") )
+
+r.surv.plot <- r.surv.plot$plot # this transforms the ggsurv object to a ggplot object. 
+                  
+# Descriptives length of stay
+
+df_REVI_dep %>% group_by(  Treat ) %>% 
+  summarise( n = n(), median = median( length_stay ), mean = mean(length_stay), sd = sd(length_stay), min = min( length_stay), max = max( length_stay ) )
+
+df_REVI_dep %>% filter( detcElsewhere == 1) %>% group_by(  Treat ) %>% summarise( n = n(), mean = mean(length_stay), sd = sd(length_stay) )
+
+df_REVI_dep %>% group_by(  year, Treat ) %>% summarise( n = n(), mean = mean(length_stay), sd = sd(length_stay) )
+
+
+```
+
+In total 20 vireos were released with radio transmitters (MUFA n = 10, PUFA n = 10) at the release site (Old Cut, Long-Point, Ontario, Canada) and all vireos were detected by the local Motus station at the release site. Including all individuals, median length of stay was longer for vireos fed the MUFA diet (median = 5.278 days, range =  0.137-9.693 days) compared to those fed the PUFA diet (median = 4.120, range = 0.483-13.368 days), but diet treatment did not have a significant effect on length of stay  (n = 20, z = -0.713, p = 0.476). Also, when including only individuals detected elsewhere treatment did not have an effect on length of stay (n = 16, z = -1.055, p = 0.292).
+
+ 
+### Migration route and distance
+
+```{r, REVI migration route, echo = F, include = F}
+
+### Create dataset
+
+# Here I create a migr datset in which simultanious detections have been pooled and a average position was calculated. Sometimes a "Generated" position could be the second detection site. This happens when the second station (after release site) is simultnious with the departure from the release site. This data set is also used to calculate migration speed/pace
+
+
+df_REVI_migr <- data.frame()
+ID <- unique(df_REVI_grouped$mfgID)
+
+for(i in ID){
+  
+  temp <- df_REVI_grouped %>% 
+  filter( mfgID == i) %>% 
+  select(  -motusTagID, -tagDeployID) %>% 
+  mutate( time.diff = ( min_ts -lag(max_ts) )/(60),
+          lon2 = lag(recvDeployLon), lat2 = lag(recvDeployLat)) %>% 
+  relocate(lat2, .after = recvDeployLon) %>% relocate( lon2, .after = lat2) %>%
+  rowwise() %>% mutate( dist = distGeo( c(recvDeployLon, recvDeployLat), c(lon2, lat2) )/1000 ) %>%
+  group_by( mfgID ) %>% 
+  mutate( #cum.dist = cumsum( replace_na(dist, 0) ),
+          sim.detct = case_when(  lead(time.diff) < 5 ~ TRUE,
+                                  time.diff < 5 ~ TRUE, 
+                                  time.diff >= 5 ~ FALSE ),
+          sim.detct = replace(sim.detct, row_number() == 1, FALSE ),
+          group2 = consecutive_id( sim.detct) ) %>% 
+  mutate( dupl = FALSE )
+
+ 
+  # Bellow I collaps the simultanious detctions and add to the df
+temp2 <- bind_rows( temp, temp%>% filter( (sim.detct == TRUE & dupl == FALSE) ) %>% 
+               #group_by( mfgID, Treat ) %>% 
+               mutate( mfgID = mfgID, 
+                          Treat = Treat,
+                          year = year,
+                          recvDeployLon = mean(recvDeployLon),
+                          recvDeployLat = mean(recvDeployLat),
+                          lat2 = NA,
+                          lon2 = NA, 
+                          recvDeployName = "Generated", 
+                          min_time = min(min_time), 
+                          max_time = max(max_time), 
+                          min_ts = min(min_ts),
+                          max_ts = max(max_ts),
+                          group = NA,
+                          n.detect.group = sum(n.detect.group),
+                          detcElsewhere = detcElsewhere,
+                          time.diff = NA,  
+                          dist = NA,
+                          sim.detct = TRUE,
+                          group2 = NA,
+                          dupl = TRUE) %>% 
+               slice_head() )  %>%
+  # Bellow I filter out the all simultanious detections leaving only the collapsed row(s) and arrange after time
+  filter( !(sim.detct == TRUE & dupl == FALSE) ) %>% arrange( min_ts ) %>% 
+  # Bellow I recalculate diff.time, distance etc and dropping values used for the above operations
+  select(  - dist, - group, -group2) %>% 
+  mutate( time.diff = ( min_ts -lag(max_ts) )/(60),
+          lon2 = lag(recvDeployLon), lat2 = lag(recvDeployLat) ) %>% 
+  #relocate(lat2, .after = recvDeployLon) %>% relocate( lon2, .after = lat2) %>% 
+  rowwise () %>% mutate( dist =  distGeo( c(recvDeployLon, recvDeployLat), c(lon2, lat2) )/1000) %>% ungroup() %>% 
+  mutate( cum_dist = cumsum( replace_na( dist, 0 ) ))
+
+df_REVI_migr <- rbind( df_REVI_migr, temp2 )
+
+}
+
+# explore distances 
+
+df_REVI_migr %>% 
+  filter( detcElsewhere == 1) %>% 
+  group_by( mfgID) %>% slice_tail() %>% ungroup() %>% 
+  group_by( Treat ) %>%  summarise( n = n(), mean = mean( cum_dist ), sd = sd( cum_dist), min = min( cum_dist), max = max( cum_dist )  )
+
+# explore the individual duration range between the last detection at Old Cut and the first detection of the last cluster
+
+df_REVI_migr %>% 
+  group_by( mfgID) %>% mutate( duration = as.numeric( ( last( min_ts ) - first( max_ts ) )/( 60*60*24 ) ) ) %>% 
+  filter( duration > 0 ) %>% ungroup() %>% 
+  group_by( Treat ) %>% 
+  summarise( mean = mean( duration ), sd = sd( duration ), min= min( duration ), max = max( duration ))
+
+
+```
+
+
+
+```{r, REVI migration route and map, echo = F, include = T}
+
+
+source("./stadiakey.R") # find API
+
+### Two base maps - one which shows southern ON and one eastern Canada/US
+
+# Make map 1
+
+# There is o point of making a base map on this scale as only 6 individuals 
+#moved less than 100 km. Of these 4 were only detected at Old Cud Woodshop- 
+
+# Make map 2 - with stamen terrain
+
+r.bbox <- c( left = min(df_REVI_migr$recvDeployLon) -2, 
+             bottom = min(df_REVI_migr$recvDeployLat) -0.5,
+             right = max(df_REVI_migr$recvDeployLon) + 2,
+             top = max(df_REVI_migr$recvDeployLat) + 0.5 )
+
+base_map_REVI <- get_stadiamap(bbox = r.bbox,
+                            maptype = "stamen_terrain_background",
+                            zoom = 8,
+                            color = "color")
+
+#save( base_map_REVI, file = "./Data_generated/base_map_REVI.rda")
+
+
+REVI_map <- ggmap(base_map_REVI) + 
+  geom_path( data = df_REVI_migr,
+             aes( x = recvDeployLon, y = recvDeployLat, 
+                  group = as.factor(mfgID), color = Treat), linewidth = 1 ) + 
+  #geom_point( data = df_REVI_migr %>% group_by(mfgID) %>%  filter( row_number() <= n()-1 ), 
+              #aes( x = recvDeployLon, y = recvDeployLat, shape = Treat, fill = Treat ), size = 1 ) +
+  geom_segment( data = df_REVI_migr %>%  group_by(mfgID) %>% slice_tail() %>% filter( recvDeployName != "Old Cut Woodshop", cum_dist > 100), 
+                aes(x = lon2, xend = recvDeployLon, y = lat2, yend = recvDeployLat, color = Treat), 
+                arrow = arrow( length = unit(0.2, "cm") ) ) +
+  geom_point( data = df_REVI_migr %>% group_by( mfgID) %>%  slice_head(), 
+              aes( x = recvDeployLon, y = recvDeployLat ), color = "black", size = 5, shape = 18 ) +
+  #scale_shape_manual(values=c(21, 23)) + 
+  scale_color_manual( values  = c("gray30", "#009E73")) +
+  #scale_fill_manual( values  = c("gray30", "#009E73")) +
+  scale_x_continuous( name = "Longitude", expand=c(0,0) ) +
+  ylab("") +
+  theme(panel.border = element_rect(colour = "black"),
+        axis.text = element_text( size = 8 ),
+        text = element_text( size = 8 ),
+        axis.title = element_text( size = 10 ),
+        axis.title.y = element_text( size = 10 ),
+        strip.text = element_text( size = 12 ),
+        legend.position = ( c( 0.8, 0.15 ) ),
+        legend.title = element_blank() ) +
+  annotate("text", label = "Atlantic Ocean", fontface="italic", x = -72.3, y = 37, size = 3) 
+
+
+
+
+```
+
+
+Sixteen (16) of the 20 vireos were detected by at least one other receiver station (MUFA n = 8, PUFA n = 8) and for 13 individuals the recorded  minimum distance surpassed 1000 km (MUFA n = 6, PUFA n = 7). Excluding individuals which were not detected elsewhere, the average minimum distance traveled was 823.678 km (n = 8, SD = 563.878 km, range =  9.689-1529.542 km ) and 1086.241 km (n = 8, SD = 973.841 km, range =  6.522-3163.184 km), and the average duration (from last detection at Old Cut to the first detection at the last receiver) was 15.620 days (n = 8, SD = 10.203 days, range =  0.00896-31.887 days) and 19.240 days (n = 8, SD = 11.231, range =  0.00309-33.071 days) for individuals fed the MUFA and PUFA diet, respectively. Most individuals had an expected travel direction towards the Gulf of Mexico (Fig. 4B). However, one individual departed towards north-east and reached the mouth of St. Lawrence River (Quebec, Canada) before turning south, following the Atlantic seaboard to Florida: a minimum distance of 3163 kilometers (Fig. 4B). No individual were detected in Central or South America. 
+
+
+### Minimum migration speed 
+
+
+```{r, REVI migration speed/pace, echo = F, include = F }
+
+
+### calculate minimum MIGRATION speed - including time spent on release site
+
+# make df
+df_REVI_min.speed <- df_REVI_migr %>% 
+  select( mfgID, Treat, recvDeployName, min_time, max_time, min_ts, max_ts, cum_dist ) %>%
+    group_by( mfgID ) %>%  mutate( duration = ( last(min_ts) - first( min_ts ) )/(60*60*24) ) %>% 
+      slice_tail() %>% ungroup() %>%
+  filter( duration > 0) %>% 
+  rowwise() %>% mutate( speed = cum_dist/duration  ) 
+
+ggplot( data = df_REVI_min.speed) +
+  geom_boxplot( aes( x = Treat, y = speed ) )
+
+# model 
+r.speed.mod <-  lm( speed ~ Treat, 
+    data = df_REVI_min.speed )
+
+#h.speed.mod2_final <- step(h.speed.mod2, direction = "backward")
+summary(r.speed.mod)
+anova( r.speed.mod)
+r.speed.em <- emmeans( r.speed.mod, pairwise ~ Treat  )
+summary(r.speed.em$emmeans)
+
+r.speed.plot <- ggplot( data = df_REVI_min.speed ) +
+  geom_boxplot( aes( x = Treat, y = speed, fill = Treat ), outlier.shape = NA ) +
+  geom_jitter( aes( x = Treat, y = speed ), , width = 0.1, shape = 19, size = 2 ) +
+  scale_fill_manual( values  = c("gray30", "#009E73")) +
+  scale_y_continuous( name = expression("Migration speed"~("km day"^"-1") )) +
+  scale_x_discrete( name = "Diet treatment") +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 8, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(), legend.position = "none" ) 
+
+
+r.speed.plot2 <- ggplot() +
+  geom_errorbar(data = as.data.frame(summary(r.speed.em$emmeans) ) , 
+                aes(x = Treat, y = emmean, group = Treat, ymin = emmean-SE, ymax = emmean+SE, color = Treat),
+                position=position_dodge(0.4), linewidth = 0.5, width = 0) +
+  #geom_line( data = Hmass.test.plot.df, aes( x = Time, y = emmean, shape = Treat, color = Treat, group = Treat ), 
+            #position = position_dodge(0.3), linewidth = 0.8 ) + 
+  geom_point( data = as.data.frame(summary(r.speed.em$emmeans) ), 
+              aes( x = Treat, y = emmean, shape = Treat, color = Treat ), size = 4, position =
+                position_dodge(0.4)) +
+  #geom_point( data = df_mass %>% filter( Time == "Capt.mass" | Time == "Bleed.mass") %>% 
+                #left_join( df_master %>% select(Bird.ID, Treat), by = "Bird.ID") %>% drop_na() %>% droplevels(), 
+              #aes(x = Time, y = Mass, fill = Treat), position = position_jitterdodge(0.5) ) + 
+  scale_color_manual( values  = c("gray30", "#009E73"), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_shape_manual( values  = c(16, 17), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  #scale_x_discrete( labels = c("Capture", "End")) + 
+  scale_y_continuous(  limits = c(30, 60) ) +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 8, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_blank(), axis.title.x = element_blank(),
+        legend.position = c(0.75, 0.15))
+
+df_REVI_min.speed %>% 
+  group_by(  Treat ) %>% summarise( n = n(), mean  = mean( speed ), sd = sd(speed), min = min( speed), max = max(speed) )
+
+
+```
+
+The average minimum migration speed for vireos was 42.089 km day^-1^ (n = 8, SD = 25.293 day^-1^, range = 1.587-71.720 km day^-1^) and 50.364 km day^-1^ ( n = 8, SD = 27.002 day^-1^, range = 11.344-91.719 km day^-1^) for individuals fed MUFA and PUFA diets, respectively. There was no significant difference between the two treatment groups (F~1,14~ = 0.4002, p = 0.5372) (Fig. 5B).
+
+
+```{r, REVI pace, eco = F, include = F, eval = F}
+
+# for these analyses and calculations I am using df_REVI_migr
+
+## displacement - irrespective of latitude 
+
+r.prog.plot <- ggplot( data = df_REVI_migr %>% 
+          select( mfgID, Treat, min_time, max_time, recvDeployLon, recvDeployLat, cum_dist) %>% 
+            left_join( df_REVI_dep %>% select( mfgID, yday_dep ), by = "mfgID") %>% group_by(mfgID) %>%  slice(-1) %>% 
+            mutate( yday= yday( min_time ), days = yday-yday_dep  ) %>% filter( cum_dist > 0) ) + 
+  geom_point( aes( x = days, y = cum_dist, color = Treat, shape = Treat ), size = 2 ) +
+  geom_smooth( method =  lm, aes( x = days , y = cum_dist, color = Treat,   group = Treat) ) +
+  scale_color_manual( values  = c("gray30", "#009E73")) +
+  scale_shape_manual( values  = c(16, 17), , name = "Diet", labels = c("MUFA", "PUFA") ) +
+  scale_y_continuous( name = "Latitude") + 
+  scale_x_continuous( name = "Days since departure" ) +
+  theme(panel.grid = element_blank(), axis.line=element_line(colour = "black"), panel.background = element_blank(),
+        axis.text.x = element_text(size = 8, color = "black"), axis.text.y = element_text(size = 8, color = "black"), 
+        axis.title.y = element_text(size = 10), axis.title.x = element_blank(), legend.position = "none" ) 
+
+mod1 <- lmer( cum_dist ~ days * Treat + (1|mfgID), 
+             data = df_REVI_migr %>% 
+          select( mfgID, Treat, min_time, max_time, recvDeployLon, recvDeployLat, cum_dist) %>% 
+            left_join( df_REVI_dep %>% select( mfgID, yday_dep ), by = "mfgID") %>% group_by(mfgID) %>%  slice(-1) %>% 
+            mutate( yday= yday( min_time ), days = yday-yday_dep  ) %>% filter( cum_dist > 0) )
+summary( mod1)
+anova( mod1 )
+emtrends(mod1, ~ Treat, var = "days")
+
+#There was a significant positive relationship between cumulative distance traveled and day since release (F~1,53.638~ = #248.6963, p < 0.001), whilst treatment did not have an effect (F~1,20.504~ = 0.2147, p = 0.648). However, there was a #significant interaction between cumulative distance traveled and diet (F~1,17~ = 18.8158, p < 0.001), so that individuals #fed the PUFA diet had a steeper slope (83.4 km day^-1^) compared to individuals fed the MUFA diet (47.4 km d^-1^). Average #minimum migration speed was 42.1 km d^-1^ (n = 8, SD = 25.3 km d^-1^) and 50.4 km d^-1^ ( n = 8, SD = 27.0 km d^-1^) for #individuals fed the MUFA and PUFA diet, respectively. But the the difference was not significant (F~1,11~ = 0.0603, p = #0.8105).
+
+
+
+```
+
+
+## Plots migr. performance 
+
+
+```{r, Survival plots, echo = F, include = T, fig.cap = "**Figure 3. Kaplan-Meier curves showing day of departure from release site after diet manipulation experiment**. A) Hermit Thrushes (*Catharus guttatus*; blue and yellow colors) in 2024 and B) 2025, and C) Red-Eyed Vireos (*Vireo olivaceus*; black and green colors) in 2024. Dashed lines indicae medians for each treatment group and shading indicate 95% confidence intervals"}
+
+# survival curves
+
+surv.plot <- ggdraw() + 
+  draw_plot( h.surv.24.plot, x = 0, y = 0.5, height = 0.5, width = 0.5) +
+  draw_plot( h.surv.25.plot, x = 0.5, y = 0.5, height = 0.5, width = 0.5) +
+  draw_plot( r.surv.plot, x = 0, y = 0, height = 0.5, width = 0.5) + 
+  draw_plot_label(c("A)", "B)", "C)"), c(0, 0.5, 0), c( 1.01,  1.01, 0.501 ), size = 10) +
+  draw_plot_label( c( "2024", "2025" ), c(0.25, 0.75), c( 1, 1 ), size = 10 )
+surv.plot
+
+```
+```{r, Maps, echo = F, include = T, fig.cap = "**Figure 4. Postrelease movement paths of experimental birds.** A) Hermit Thrushes (*Catharus guttatus*; blue and yellow colors) and B) Red-Eyed Vireos (*Vireo olivaceus*; black and green colors) fed diefferen diets (blue and black dots = MUFA diet in thrushes and vireos, respecively; yellow and green triangles = PUFA diet in thrushes and vireos, respectiely). Black filled symbols indicate the two release sites for Hermit Thrushes and Red-Eyed Vireos, respectively: Environmental Sciences Western Field station (*ESW*; circle) and Long Point Bird Observatory, Old Cut (diamond)."}
+
+maps.plot <- ggdraw() + 
+  draw_plot( HETH_map_all, x = 0, y = 0, height = 1, width = 0.5) +
+  draw_plot( REVI_map, x = 0.5, y = 0, height = 1, width = 0.5) +
+  draw_plot_label(c( "A)", "B)" ), c(0.02, 0.52), c( 0.95,  0.95), size = 10)
+maps.plot
+
+```
+
+
+```{r, plot migration speed, echo = F, include = T, fig.cap = "**Figure 5. Minimum migration speeds calculated from time of release to first detection at the last receiver. ** A) Hermit Thrushes (*Catharus guttatus*; blue and yellow colors) and B) Red-Eyed Vireos (*Vireo olivaceus*; black and green colors) fed diefferen diets (blue and black dots = MUFA diet in thrushes and vireos, respecively; yellow and green triangles = PUFA diet in thrushes and vireos, respectiely). Symbols represents model means and error barrs the standard error"}
+
+speed.plot <- ggdraw() + 
+  draw_plot( h.speed.plot2, x = 0, y = 0, height = 1, width = 0.6) +
+  draw_plot( r.speed.plot2, x = 0.6, y = 0, height = 1, width = 0.4) +
+  draw_plot_label(c("A)", "B)"), c(0, 0.6), c( 1.01,  1.01), size = 10) 
+speed.plot
+
+```
+
+
+
+
+
+
